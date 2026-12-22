@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "An approved app",
+  "description": "One file per app. The daily job updates version, installer.url, installer.sha256, installed.version and releaseNotes. People decide the rest.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "publisher", "owner", "description", "winget", "version", "installer", "installed"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "What people see in Company Portal." },
+    "publisher": { "type": "string", "minLength": 1 },
+    "owner": { "type": "string", "minLength": 1, "description": "Who answers for this app in your company." },
+    "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "winget": { "type": "string", "pattern": "^[^.\\s/\\\\]+(\\.[^.\\s/\\\\]+)+$", "description": "The package ID on winget, for example 7zip.7zip." },
+    "version": { "type": "string", "pattern": "^\\d+(\\.\\d+)*$" },
+    "releaseNotes": { "type": "string", "pattern": "^https://" },
+    "track": { "type": "string", "pattern": "^\\d+(\\.\\d+)*\\.$", "description": "Only take versions that start with this, for example \"26.\" to stay on one major version." },
+    "daysBetweenUpdates": { "type": "integer", "minimum": 0, "maximum": 365, "description": "For apps that release all the time: propose an update at most this often." },
+    "installer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "from", "url", "sha256", "signedBy", "arguments"],
+      "properties": {
+        "type": { "enum": ["msi", "wix", "exe", "inno", "nullsoft", "burn"], "description": "The installer type, in winget's words." },
+        "from": { "type": "string", "pattern": "^https://[^/]+/.+", "description": "Every download has to start with this address. For GitHub that includes the owner and the repository." },
+        "url": { "type": "string", "pattern": "^https://" },
+        "sha256": { "type": "string", "pattern": "^[0-9A-F]{64}$" },
+        "signedBy": { "type": ["string", "null"], "minLength": 1, "description": "Who has to have signed the installer. null means you accept that it isn't signed." },
+        "arguments": { "type": "string", "description": "Switches for a silent installation." }
+      }
+    },
+    "installed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 3, "description": "Regular expression for the name in Windows' list of installed apps." },
+        "version": { "type": "string", "pattern": "^\\d", "description": "The version Windows shows after the installation." }
+      }
+    },
+    "uninstall": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "arguments": { "type": "string", "description": "Switches for a silent uninstall. Not needed for MSI." } }
+    },
+    "processes": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The app's programs. If one is open, the update waits." },
+    "whenRunning": { "enum": ["wait", "close"], "description": "What to do when the app is open. Default: wait." },
+    "inUseCodes": { "type": "array", "items": { "type": "integer" }, "description": "Exit codes with which this installer says that the app is open." }
+  }
+}

@@ -1,0 +1,3 @@
+# The same bytes on every machine: the daily job compares and rewrites app files.
+* text=auto eol=lf
+*.intunewin binary

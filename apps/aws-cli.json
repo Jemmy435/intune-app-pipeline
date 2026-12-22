@@ -1,0 +1,26 @@
+{
+  "$schema": "./app.schema.json",
+  "name": "AWS CLI",
+  "publisher": "Amazon Web Services",
+  "owner": "DevOps",
+  "description": "Manages AWS from the command line (aws).",
+  "winget": "Amazon.AWSCLI",
+  "version": "2.44.5",
+  "daysBetweenUpdates": 30,
+  "installer": {
+    "type": "wix",
+    "from": "https://awscli.amazonaws.com/AWSCLIV2-",
+    "url": "https://awscli.amazonaws.com/AWSCLIV2-2.44.5.msi",
+    "sha256": "3356561D3FACB30AE64CFC1A4765C3AAE331AD7B8DC778EFC1888917A8B6B9BF",
+    "signedBy": "Amazon Web Services, Inc.",
+    "arguments": "/qn /norestart"
+  },
+  "installed": {
+    "name": "^AWS Command Line Interface v2$",
+    "version": "2.44.5"
+  },
+  "processes": [
+    "aws"
+  ],
+  "releaseNotes": "https://github.com/aws/aws-cli/blob/2.43.4/CHANGELOG.rst"
+}

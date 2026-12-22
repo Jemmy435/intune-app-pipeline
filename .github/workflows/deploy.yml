@@ -1,0 +1,60 @@
+name: deploy
+
+# Makes Intune match Git: after every merge, and every weekday at 08:00 for the rings.
+# These automatic runs only show the plan until the repository variable LIVE is true. By hand, the checkbox decides.
+on:
+  push:
+    branches: [main]
+    paths: ['apps/**', 'config.json', 'src/**', 'scripts/Deploy.ps1']
+  schedule:
+    - cron: '0 8 * * 1-5'
+      timezone: 'Asia/Singapore'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only show the plan'
+        type: boolean
+        default: true
+      app:
+        description: 'App to promote or retry (file name without .json)'
+        type: string
+      action:
+        description: 'What to do with it'
+        type: choice
+        options: [none, promote, retry]
+
+permissions: {}
+
+concurrency:
+  group: intune
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Make Intune match Git
+    # Skipped (not failed) until the setup in docs/setup.md is done.
+    if: ${{ vars.AZURE_CLIENT_ID != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # Entra only accepts jobs in this environment. Limit it to the main branch (docs/setup.md).
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Plan and carry out
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          PILOT_GROUP_ID: ${{ vars.PILOT_GROUP_ID }}
+          EVERYONE_GROUP_ID: ${{ vars.EVERYONE_GROUP_ID }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
+          APP: ${{ inputs.app }}
+          ACTION: ${{ inputs.action || 'none' }}
+          DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) || (github.event_name != 'workflow_dispatch' && vars.LIVE != 'true') }}
+        run: ./scripts/Deploy.ps1 -App $env:APP -Action $env:ACTION -DryRun:($env:DRY_RUN -eq 'true')

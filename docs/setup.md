@@ -1,0 +1,177 @@
+# Set it up
+
+The setup script does most of the work. Two things are up to you: which apps are approved, and who is in the pilot.
+
+Setting this up for a company? Read [In a company's or client's tenant](#in-a-companys-or-clients-tenant) first.
+
+## What you need
+
+- **Intune Plan 1**, for example in Microsoft 365 Business Premium, and enrolled laptops with Windows 11 23H2 or newer.
+- **Global Administrator** in Entra ID, or Privileged Role Administrator together with Application Administrator and Groups Administrator. Only for the setup.
+- **A GitHub repository** where you're an administrator. For a company: private, on a paid plan (Pro or Team), because the rules that protect `main` need one. A public one would show your app list and the logs to everybody.
+- On your computer: PowerShell 7.4 or newer, the Azure CLI and the GitHub CLI.
+- **One enrolled test laptop** that has all approved apps installed.
+
+## 1. Get your own copy
+
+```powershell
+git clone https://github.com/Jemmy435/intune-app-pipeline
+cd intune-app-pipeline
+```
+
+Decide what you approve before you go on. After step 2, every change to `main` needs a pull request.
+
+- Delete the files in `apps` that you don't want, and put the right person or team under `owner` in the others.
+- `config.json` holds the limits: how long the pilot takes, how many failures stop it, on which days an update may go to everyone, and your time zone.
+- Both daily jobs run on weekdays at 08:00 Singapore time. Somewhere else? Change `timezone` in the two workflows that have a `schedule`, and `timeZone` in `config.json`.
+
+```powershell
+git commit -am "Our approved apps"
+gh repo create <owner>/intune-app-pipeline --private --source . --remote company --push
+```
+
+## 2. Run the setup script
+
+```powershell
+az login --allow-no-subscriptions
+gh auth login
+
+./scripts/Install-Pipeline.ps1 -Repository <owner>/intune-app-pipeline
+```
+
+This only shows the plan. Check the tenant name, then run it again with `-Apply`:
+
+```text
+Tenant      Contoso (contoso.onmicrosoft.com)
+Repository  contoso/intune-app-pipeline (private)
+
+Entra ID
+  would   App registration intune-app-pipeline, without a secret
+  would   Its enterprise application
+  would   Trust for repo:contoso@123/intune-app-pipeline@456:environment:production
+  would   Permission DeviceManagementApps.ReadWrite.All (all apps in Intune, nothing else)
+  would   Pilot group Intune apps - pilot
+
+GitHub
+  would   Environment production, only for the main branch
+  would   Rule for main: pull request, green 'All checks', 0 approval(s)
+  would   The daily job may open pull requests
+  would   Variable AZURE_TENANT_ID = 11111111-…
+  …
+```
+
+Useful options:
+
+| Option | Meaning |
+|---|---|
+| `-PilotGroupId <id>` | Use a group that already exists, such as your pilot users |
+| `-Everyone <id>` | Update the members of one group instead of all devices |
+| `-RequiredReviews 1` | A second person has to approve each pull request. Use this as soon as there are two of you |
+
+The script can run again at any time. It only changes what doesn't fit.
+
+## 3. Check Multi Admin Approval
+
+In the Intune admin center, open **Tenant administration › Multi Admin Approval › Access policies**. Is there a policy for apps? Then add `intune-app-pipeline` to its **exclusions**. A second administrator has to approve that. Without it, Intune refuses every change that the pipeline makes, and the run says so.
+
+The pull request is already the second pair of eyes. An approval in Intune for each of the dozen calls per update would add clicks, not safety.
+
+## 4. Connect Teams, and something that watches the watcher
+
+**Teams.** In the channel, open **Workflows** and pick the template **Post to a channel when a webhook request is received**. Copy its URL, and add a co-owner in Power Automate: a workflow stops when its owner's account is removed. Then store the URL. The command asks for it, so it doesn't end up in your history:
+
+```powershell
+gh secret set TEAMS_WEBHOOK_URL --repo <owner>/intune-app-pipeline
+```
+
+**Heartbeat (recommended).** GitHub tells you when a run fails, but not when runs stop altogether. Create a check on [Healthchecks.io](https://healthchecks.io) with the schedule `0 8 * * 1-5`, your time zone and six hours of grace, and store its ping URL:
+
+```powershell
+gh secret set HEARTBEAT_URL --repo <owner>/intune-app-pipeline
+```
+
+## 5. Fill the pilot group
+
+Put in the test laptop and a few colleagues who tell you when something is wrong. The group can hold laptops or people. An update goes on to everyone once at least two laptops are up to date and none has failed, so every app should be on two of them. The test laptop with all apps is one.
+
+## 6. The first run
+
+1. **Is one of these apps already in Intune?** End its assignment first. The pipeline doesn't touch entries that people made, and two entries for one app can keep replacing each other's version.
+2. On GitHub, open **Actions › deploy › Run workflow** and leave **Only show the plan** on. You should see two lines per app: *Pilot started* and *New in Company Portal*.
+3. Run it again with the plan switched off. In Intune, under **Apps › Windows**, there are now two entries per app: `7-Zip` for Company Portal and `Update: 7-Zip 26.05` for the pilot.
+4. Sync the test laptop. What happened there is in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\AppPipeline.log`, next to Intune's own logs.
+5. **Switch on the automatic runs.** Until now they only showed the plan too:
+
+   ```powershell
+   gh variable set LIVE --body true --repo <owner>/intune-app-pipeline
+   ```
+
+From now on it runs by itself: after every merge, and every weekday at 08:00 Singapore time. To stop everything for a while, set `LIVE` to `false`. Rollouts that have already started go on in Intune, but nobody new gets one.
+
+## Everyday work
+
+When you start **deploy** by hand, **Only show the plan** is on. Switch it off when you mean it.
+
+**Approve an update.** Open the pull request, look at the test result and the release notes, and merge. GitHub may show **Approve workflows to run** because a bot opened it. You can ignore that: the daily job has already started the checks.
+
+**Skip a version.** Close the pull request. The next version gets a new one.
+
+**A security release that can't wait.** Run **find updates** by hand with the app's name. That skips the three days. The pilot still comes first. To skip that too, run **deploy** with the app's name and `promote`.
+
+**Teams says that a rollout was stopped.** The card names the error code, and the laptop's log says more. Then choose:
+
+| What was wrong | What to do |
+|---|---|
+| Only that laptop, for example a full disk | Run **deploy** with the app's name and `retry`: the pilot starts again |
+| Something harmless | The same with `promote`: it goes to everyone |
+| The new version | Revert the pull request. The next version gets a new one |
+
+**Take a version back.** Use **Revert** on the merged pull request and merge that. New installations get the old version again. Laptops that already have the new one keep it.
+
+**Remove an app.** Delete its file with a pull request. The next run lists its two entries as *Not in Git*. Delete them in Intune by hand. The program itself stays on the laptops.
+
+### Add an app
+
+First check [the other two routes](which-route.md). Then copy `apps/7zip.json` and fill it in:
+
+| Field | Where it comes from |
+|---|---|
+| `winget` | The ID from `winget search <name>` |
+| `version`, `installer.type`, `installer.url`, `installer.sha256` | `winget show --id <ID> --architecture x64 --scope machine` |
+| `installer.from` | The part of the address that stays the same. On GitHub, up to and including `/releases/download/` |
+| `installer.signedBy` | Who has to have signed it. `null` means you accept that it isn't signed |
+| `installer.arguments` | Usually `/qn /norestart` for msi and wix, `/S` for nullsoft, `/quiet /norestart` for burn and `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-` for inno |
+| `installed.name` | A pattern (regular expression) for the name in Windows' list of installed apps |
+| `installed.version` | The version in that list. Usually the same as `version` |
+| `processes` | The app's programs, without `.exe`. While one is open, the update waits |
+
+You don't have to get `signedBy` and `installed.name` right the first time. Open the pull request: the test prints who really signed the installer and which name it added to Windows' list.
+
+## In a company's or client's tenant
+
+- **One private repository per tenant**, in the organization of the company that owns the tenant. A repository that can reach two tenants is a way from one into the other.
+- **Agree first:** who merges, who owns each app, who is in the pilot, and what happens when that person is on holiday.
+- **Look first:** which apps are already in Intune, whether Multi Admin Approval is on, and whether the laptops use App Control for Business. With enforced script rules, the script on the laptops has to be allowed or signed first. That isn't covered here.
+- **Start small:** one app, and only IT's own laptops in the pilot.
+- **Check the tenant name** that the setup script prints before you use `-Apply`.
+- **What leaves the tenant:** GitHub's logs and the Teams cards hold app names, versions, counts and error codes. They never name laptops or people.
+
+## When something goes wrong
+
+| What you see | Why | What to do |
+|---|---|---|
+| The deploy job is skipped | The variables aren't there yet | Step 2 |
+| The deploy job says *Dry run* every day | `LIVE` isn't `true` | Step 6 |
+| `Entra sign-in failed … AADSTS700213` | Entra doesn't trust this repository, for example after a rename | Run the setup script again |
+| `HTTP 403` in the first run | A new permission takes a few minutes to work | Wait and run it again |
+| `Multi Admin Approval protects apps` | The pipeline isn't excluded | Step 3 |
+| `GitHub Actions is not permitted to create or approve pull requests` | The setting is off, perhaps by your organization | Run the setup script again, or ask the owner of the organization |
+| `the download isn't the approved file` | The vendor replaced the file | Don't just update the hash. Find out why, or wait for the next version |
+| `comes from another address` | The vendor moved, or something is wrong | Check with the vendor, then change `installer.from` |
+| Nothing happens on a laptop | Laptops check in every few hours | Sync it, then look at `AppPipeline.log` |
+
+## Take it down
+
+1. In Intune, delete the apps whose notes start with `Managed by intune-app-pipeline`. The programs stay on the laptops, but nothing updates them any more.
+2. Delete the app registration: `az ad app delete --id <AZURE_CLIENT_ID>`. From then on, nothing can sign in.
+3. Delete the pilot group and the repository.

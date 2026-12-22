@@ -1,0 +1,37 @@
+name: find updates
+
+# Every weekday at 08:00: compares the approved versions with winget and opens a pull request for each newer one.
+on:
+  schedule:
+    - cron: '0 8 * * 1-5'
+      timezone: 'Asia/Singapore'
+  workflow_dispatch:
+    inputs:
+      app:
+        description: 'Only this app, right away (file name without .json). Leave empty for the normal check.'
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: find-updates
+
+jobs:
+  find:
+    name: Look for newer versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the branch
+      pull-requests: write # open the pull request
+      actions: write # start the test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Compare with winget
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ inputs.app }}
+        run: ./scripts/Find-Updates.ps1 -App $env:APP

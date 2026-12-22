@@ -1,0 +1,26 @@
+{
+  "$schema": "./app.schema.json",
+  "name": "GitHub CLI",
+  "publisher": "GitHub, Inc.",
+  "owner": "DevOps",
+  "description": "Works with GitHub from the command line (gh).",
+  "winget": "GitHub.cli",
+  "version": "2.108.0",
+  "daysBetweenUpdates": 14,
+  "installer": {
+    "type": "wix",
+    "from": "https://github.com/cli/cli/releases/download/",
+    "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.msi",
+    "sha256": "1B2C948F86D2735862BA60198E206139B8E1DDFE26E88F14D8278DA8495DFA5C",
+    "signedBy": "GitHub, Inc.",
+    "arguments": "/qn /norestart"
+  },
+  "installed": {
+    "name": "^GitHub CLI$",
+    "version": "2.108.0"
+  },
+  "processes": [
+    "gh"
+  ],
+  "releaseNotes": "https://github.com/cli/cli/releases/tag/v2.108.0"
+}

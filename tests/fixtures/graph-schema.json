@@ -1,0 +1,365 @@
+{
+ "source": "Cut from schemas/v1.0-Prod.csdl in github.com/microsoftgraph/msgraph-metadata, December 2026",
+ "types": {
+  "allDevicesAssignmentTarget": {
+   "base": "deviceAndAppManagementAssignmentTarget",
+   "properties": {}
+  },
+  "allLicensedUsersAssignmentTarget": {
+   "base": "deviceAndAppManagementAssignmentTarget",
+   "properties": {}
+  },
+  "deviceAndAppManagementAssignmentTarget": {
+   "properties": {}
+  },
+  "deviceManagementExportJob": {
+   "base": "entity",
+   "properties": {
+    "expirationDateTime": "Edm.DateTimeOffset",
+    "filter": "Edm.String",
+    "format": "graph.deviceManagementReportFileFormat",
+    "localizationType": "graph.deviceManagementExportJobLocalizationType",
+    "reportName": "Edm.String",
+    "requestDateTime": "Edm.DateTimeOffset",
+    "select": "Collection(Edm.String)",
+    "snapshotId": "Edm.String",
+    "status": "graph.deviceManagementReportStatus",
+    "url": "Edm.String"
+   }
+  },
+  "deviceManagementExportJobLocalizationType": {
+   "values": [
+    "localizedValuesAsAdditionalColumn",
+    "replaceLocalizableValues"
+   ]
+  },
+  "deviceManagementReportFileFormat": {
+   "values": [
+    "csv",
+    "pdf",
+    "json",
+    "unknownFutureValue"
+   ]
+  },
+  "deviceManagementReportStatus": {
+   "values": [
+    "unknown",
+    "notStarted",
+    "inProgress",
+    "completed",
+    "failed"
+   ]
+  },
+  "entity": {
+   "properties": {
+    "id": "Edm.String"
+   }
+  },
+  "fileEncryptionInfo": {
+   "properties": {
+    "encryptionKey": "Edm.Binary",
+    "fileDigest": "Edm.Binary",
+    "fileDigestAlgorithm": "Edm.String",
+    "initializationVector": "Edm.Binary",
+    "mac": "Edm.Binary",
+    "macKey": "Edm.Binary",
+    "profileIdentifier": "Edm.String"
+   }
+  },
+  "groupAssignmentTarget": {
+   "base": "deviceAndAppManagementAssignmentTarget",
+   "properties": {
+    "groupId": "Edm.String"
+   }
+  },
+  "installIntent": {
+   "values": [
+    "available",
+    "required",
+    "uninstall",
+    "availableWithoutEnrollment"
+   ]
+  },
+  "mimeContent": {
+   "properties": {
+    "type": "Edm.String",
+    "value": "Edm.Binary"
+   }
+  },
+  "mobileApp": {
+   "base": "entity",
+   "properties": {
+    "createdDateTime": "Edm.DateTimeOffset",
+    "description": "Edm.String",
+    "developer": "Edm.String",
+    "displayName": "Edm.String",
+    "informationUrl": "Edm.String",
+    "isFeatured": "Edm.Boolean",
+    "largeIcon": "graph.mimeContent",
+    "lastModifiedDateTime": "Edm.DateTimeOffset",
+    "notes": "Edm.String",
+    "owner": "Edm.String",
+    "privacyInformationUrl": "Edm.String",
+    "publisher": "Edm.String",
+    "publishingState": "graph.mobileAppPublishingState"
+   }
+  },
+  "mobileAppAssignment": {
+   "base": "entity",
+   "properties": {
+    "intent": "graph.installIntent",
+    "settings": "graph.mobileAppAssignmentSettings",
+    "target": "graph.deviceAndAppManagementAssignmentTarget"
+   }
+  },
+  "mobileAppAssignmentSettings": {
+   "properties": {}
+  },
+  "mobileAppContent": {
+   "base": "entity",
+   "properties": {}
+  },
+  "mobileAppContentFile": {
+   "base": "entity",
+   "properties": {
+    "azureStorageUri": "Edm.String",
+    "azureStorageUriExpirationDateTime": "Edm.DateTimeOffset",
+    "createdDateTime": "Edm.DateTimeOffset",
+    "isCommitted": "Edm.Boolean",
+    "isDependency": "Edm.Boolean",
+    "manifest": "Edm.Binary",
+    "name": "Edm.String",
+    "size": "Edm.Int64",
+    "sizeEncrypted": "Edm.Int64",
+    "uploadState": "graph.mobileAppContentFileUploadState"
+   }
+  },
+  "mobileAppContentFileUploadState": {
+   "values": [
+    "success",
+    "transientError",
+    "error",
+    "unknown",
+    "azureStorageUriRequestSuccess",
+    "azureStorageUriRequestPending",
+    "azureStorageUriRequestFailed",
+    "azureStorageUriRequestTimedOut",
+    "azureStorageUriRenewalSuccess",
+    "azureStorageUriRenewalPending",
+    "azureStorageUriRenewalFailed",
+    "azureStorageUriRenewalTimedOut",
+    "commitFileSuccess",
+    "commitFilePending",
+    "commitFileFailed",
+    "commitFileTimedOut"
+   ]
+  },
+  "mobileAppInstallTimeSettings": {
+   "properties": {
+    "deadlineDateTime": "Edm.DateTimeOffset",
+    "startDateTime": "Edm.DateTimeOffset",
+    "useLocalTime": "Edm.Boolean"
+   }
+  },
+  "mobileAppPublishingState": {
+   "values": [
+    "notPublished",
+    "processing",
+    "published"
+   ]
+  },
+  "mobileAppScriptReference": {
+   "properties": {
+    "targetId": "Edm.String"
+   }
+  },
+  "mobileLobApp": {
+   "base": "mobileApp",
+   "properties": {
+    "committedContentVersion": "Edm.String",
+    "fileName": "Edm.String",
+    "size": "Edm.Int64"
+   }
+  },
+  "runAsAccountType": {
+   "values": [
+    "system",
+    "user"
+   ]
+  },
+  "win32LobApp": {
+   "base": "mobileLobApp",
+   "properties": {
+    "activeInstallScript": "graph.mobileAppScriptReference",
+    "activeUninstallScript": "graph.mobileAppScriptReference",
+    "allowedArchitectures": "graph.windowsArchitecture",
+    "applicableArchitectures": "graph.windowsArchitecture",
+    "installCommandLine": "Edm.String",
+    "installExperience": "graph.win32LobAppInstallExperience",
+    "minimumCpuSpeedInMHz": "Edm.Int32",
+    "minimumFreeDiskSpaceInMB": "Edm.Int32",
+    "minimumMemoryInMB": "Edm.Int32",
+    "minimumNumberOfProcessors": "Edm.Int32",
+    "minimumSupportedWindowsRelease": "Edm.String",
+    "msiInformation": "graph.win32LobAppMsiInformation",
+    "returnCodes": "Collection(graph.win32LobAppReturnCode)",
+    "rules": "Collection(graph.win32LobAppRule)",
+    "setupFilePath": "Edm.String",
+    "uninstallCommandLine": "Edm.String"
+   }
+  },
+  "win32LobAppAssignmentSettings": {
+   "base": "mobileAppAssignmentSettings",
+   "properties": {
+    "autoUpdateSettings": "graph.win32LobAppAutoUpdateSettings",
+    "deliveryOptimizationPriority": "graph.win32LobAppDeliveryOptimizationPriority",
+    "installTimeSettings": "graph.mobileAppInstallTimeSettings",
+    "notifications": "graph.win32LobAppNotification",
+    "restartSettings": "graph.win32LobAppRestartSettings"
+   }
+  },
+  "win32LobAppAutoUpdateSettings": {
+   "properties": {
+    "autoUpdateSupersededAppsState": "graph.win32LobAutoUpdateSupersededAppsState"
+   }
+  },
+  "win32LobAppDeliveryOptimizationPriority": {
+   "values": [
+    "notConfigured",
+    "foreground"
+   ]
+  },
+  "win32LobAppInstallExperience": {
+   "properties": {
+    "deviceRestartBehavior": "graph.win32LobAppRestartBehavior",
+    "runAsAccount": "graph.runAsAccountType"
+   }
+  },
+  "win32LobAppMsiInformation": {
+   "properties": {
+    "packageType": "graph.win32LobAppMsiPackageType",
+    "productCode": "Edm.String",
+    "productName": "Edm.String",
+    "productVersion": "Edm.String",
+    "publisher": "Edm.String",
+    "requiresReboot": "Edm.Boolean",
+    "upgradeCode": "Edm.String"
+   }
+  },
+  "win32LobAppMsiPackageType": {
+   "values": [
+    "perMachine",
+    "perUser",
+    "dualPurpose"
+   ]
+  },
+  "win32LobAppNotification": {
+   "values": [
+    "showAll",
+    "showReboot",
+    "hideAll"
+   ]
+  },
+  "win32LobAppPowerShellScriptRule": {
+   "base": "win32LobAppRule",
+   "properties": {
+    "comparisonValue": "Edm.String",
+    "displayName": "Edm.String",
+    "enforceSignatureCheck": "Edm.Boolean",
+    "operationType": "graph.win32LobAppPowerShellScriptRuleOperationType",
+    "operator": "graph.win32LobAppRuleOperator",
+    "runAs32Bit": "Edm.Boolean",
+    "runAsAccount": "graph.runAsAccountType",
+    "scriptContent": "Edm.String"
+   }
+  },
+  "win32LobAppPowerShellScriptRuleOperationType": {
+   "values": [
+    "notConfigured",
+    "string",
+    "dateTime",
+    "integer",
+    "float",
+    "version",
+    "boolean"
+   ]
+  },
+  "win32LobAppRestartBehavior": {
+   "values": [
+    "basedOnReturnCode",
+    "allow",
+    "suppress",
+    "force"
+   ]
+  },
+  "win32LobAppRestartSettings": {
+   "properties": {
+    "countdownDisplayBeforeRestartInMinutes": "Edm.Int32",
+    "gracePeriodInMinutes": "Edm.Int32",
+    "restartNotificationSnoozeDurationInMinutes": "Edm.Int32"
+   }
+  },
+  "win32LobAppReturnCode": {
+   "properties": {
+    "returnCode": "Edm.Int32",
+    "type": "graph.win32LobAppReturnCodeType"
+   }
+  },
+  "win32LobAppReturnCodeType": {
+   "values": [
+    "failed",
+    "success",
+    "softReboot",
+    "hardReboot",
+    "retry"
+   ]
+  },
+  "win32LobAppRule": {
+   "properties": {
+    "ruleType": "graph.win32LobAppRuleType"
+   }
+  },
+  "win32LobAppRuleOperator": {
+   "values": [
+    "notConfigured",
+    "equal",
+    "notEqual",
+    "greaterThan",
+    "greaterThanOrEqual",
+    "lessThan",
+    "lessThanOrEqual"
+   ]
+  },
+  "win32LobAppRuleType": {
+   "values": [
+    "detection",
+    "requirement"
+   ]
+  },
+  "win32LobAutoUpdateSupersededAppsState": {
+   "values": [
+    "notConfigured",
+    "enabled",
+    "unknownFutureValue"
+   ]
+  },
+  "windowsArchitecture": {
+   "values": [
+    "none",
+    "x86",
+    "x64",
+    "arm",
+    "neutral"
+   ]
+  }
+ },
+ "actions": {
+  "assign": {
+   "mobileAppAssignments": "Collection(graph.mobileAppAssignment)"
+  },
+  "commit": {
+   "fileEncryptionInfo": "graph.fileEncryptionInfo"
+  },
+  "renewUpload": {}
+ }
+}

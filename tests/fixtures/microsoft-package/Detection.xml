@@ -1,0 +1,15 @@
+<ApplicationInfo xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ToolVersion="1.8.7.0">
+  <Name>App.ps1</Name>
+  <UnencryptedContentSize>289</UnencryptedContentSize>
+  <FileName>IntunePackage.intunewin</FileName>
+  <SetupFile>App.ps1</SetupFile>
+  <EncryptionInfo>
+    <EncryptionKey>zw+5xsoiP+9lfpgCwyzvVo2mw7OcGmDmvMhNXqeWTM4=</EncryptionKey>
+    <MacKey>69v+k8hppuuwF3HnVhGxQCzU6jfLbLvals2iyWsbFUs=</MacKey>
+    <InitializationVector>BGu/fDJU6SxjKzm66HgLXg==</InitializationVector>
+    <Mac>xUk9sY9VSdQbCdQvbr9qeeS+FFemw1Yzy8yO0b4VwtM=</Mac>
+    <ProfileIdentifier>ProfileVersion1</ProfileIdentifier>
+    <FileDigest>OXPtMDsmUp/2NNHQ3sRKR9c9DAur69d8hkkgyljfXBU=</FileDigest>
+    <FileDigestAlgorithm>SHA256</FileDigestAlgorithm>
+  </EncryptionInfo>
+</ApplicationInfo>

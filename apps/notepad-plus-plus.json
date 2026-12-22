@@ -1,0 +1,31 @@
+{
+  "$schema": "./app.schema.json",
+  "name": "Notepad++",
+  "publisher": "Notepad++ Team",
+  "owner": "IT",
+  "description": "Text and code editor. Its own updater is left out, because updates come from here.",
+  "winget": "Notepad++.Notepad++",
+  "version": "8.9.9.1",
+  "installer": {
+    "type": "nullsoft",
+    "from": "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/",
+    "url": "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.x64.exe",
+    "sha256": "CE3267F5C4E7E42F847E00F4B20234DA6150647203033CDDE34A69593EFC3152",
+    "signedBy": "NOTEPAD++",
+    "arguments": "/S /noUpdater"
+  },
+  "installed": {
+    "name": "^Notepad\\+\\+ \\(64-bit x64\\)$",
+    "version": "8.9.9.1"
+  },
+  "uninstall": {
+    "arguments": "/S"
+  },
+  "processes": [
+    "notepad++"
+  ],
+  "inUseCodes": [
+    5
+  ],
+  "releaseNotes": "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/tag/v8.9.9.1"
+}

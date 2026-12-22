@@ -1,0 +1,4 @@
+.vscode/
+*.intunewin
+!tests/fixtures/**/*.intunewin
+test-results.xml
