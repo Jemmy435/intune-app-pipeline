@@ -81,7 +81,7 @@ Everything uses Graph v1.0, never beta: Microsoft may change beta at any time.
 
 ## 11. No stored password, one permission, no third-party code
 
-GitHub signs in to Entra ID with a proof of identity that is valid for minutes. Entra checks the repository **and** its environment, and GitHub lets only `main` use that environment. So a pull request can't reach Intune, not even one that changes the workflow.
+GitHub signs in to Entra ID with a proof of identity that is valid for minutes. Entra checks the repository **and** the branch: only a job on `main` gets in. So a pull request can't reach Intune, not even one that changes the workflow.
 
 `DeviceManagementApps.ReadWrite.All` is the smallest permission that can upload an app. It still covers every app in the tenant, and there is no way to narrow it down for an app registration. That makes `main` the thing to protect. In March 2026 attackers used a company's own Intune to [wipe its devices](https://www.bleepingcomputer.com/news/security/cisa-warns-businesses-to-secure-microsoft-intune-systems-after-stryker-breach/amp/). This permission can't wipe anything, but it can install software everywhere, which is bad enough.
 
@@ -96,6 +96,16 @@ Multi Admin Approval makes a second administrator confirm each change in Intune.
 ## 13. A setup script, not Terraform
 
 Four objects in Entra ID and a few settings on GitHub don't need a state file, which would need its own protected storage. The script compares and changes only what doesn't fit, so it can run again at any time. It shows the plan first, like Terraform does.
+
+## 14. GitHub Free is enough for one person
+
+`main` is what has to be protected, and in a private repository GitHub only does that on a paid plan. For one person that isn't worth a plan: the rule would keep you from your own mistakes, not from anybody else.
+
+**So the deploy job checks it.** Every commit on `main` since the setup has to come from a pull request that a person merged with green checks. If an app was changed in another way, that app is left out. If the code or the settings were, nothing is deployed at all. The variable `APPROVED_COMMIT` says where the looking back starts, and moving it is the way to approve something by hand.
+
+**What it can't do.** It catches mistakes, not attackers. Someone who can write to the repository could change the check itself, and GitHub Free wouldn't stop that. So nobody else gets write access, and the organization requires two-factor authentication.
+
+**When to pay.** As soon as a second person works on it, or somebody has to approve what you do. GitHub Team costs $4 a month for every member of the organization, so a small organization of its own for this repository can be cheaper than an upgrade of the big one. The setup script then adds the rule. The check stays, because it costs nothing.
 
 ## Not solved yet
 

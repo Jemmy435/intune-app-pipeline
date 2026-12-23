@@ -8,8 +8,8 @@ Setting this up for a company? Read [In a company's or client's tenant](#in-a-co
 
 - **Intune Plan 1**, for example in Microsoft 365 Business Premium, and enrolled laptops with Windows 11 23H2 or newer.
 - **Global Administrator** in Entra ID, or Privileged Role Administrator together with Application Administrator and Groups Administrator. Only for the setup.
-- **A GitHub repository** where you're an administrator. For a company: private, on a paid plan (Pro or Team), because the rules that protect `main` need one. A public one would show your app list and the logs to everybody.
-- On your computer: PowerShell 7.4 or newer, the Azure CLI and the GitHub CLI.
+- **A private GitHub repository** where you're an administrator. A public one would show your app list and the logs to everybody. GitHub Free is enough as long as you're the only one who can write to it. For more people you need GitHub Team ([why](decisions.md#14-github-free-is-enough-for-one-person)).
+- On your computer: PowerShell 7.4 or newer, Git, the Azure CLI and the GitHub CLI.
 - **One enrolled test laptop** that has all approved apps installed.
 
 ## 1. Get your own copy
@@ -27,14 +27,19 @@ Decide what you approve before you go on. After step 2, every change to `main` n
 
 ```powershell
 git commit -am "Our approved apps"
+gh auth login
 gh repo create <owner>/intune-app-pipeline --private --source . --remote company --push
 ```
+
+**In an organization,** an owner has to set two things once, in the **Settings** of the organization:
+
+- **Actions › General › Workflow permissions:** switch on *Allow GitHub Actions to create and approve pull requests*. Otherwise the daily job finds updates but can't propose them.
+- **Authentication security:** require two-factor authentication, because whoever can write to this repository can put software on every laptop. Look at the list under **People** first: members without it are locked out until they switch it on, and outside collaborators without it are removed.
 
 ## 2. Run the setup script
 
 ```powershell
 az login --allow-no-subscriptions
-gh auth login
 
 ./scripts/Install-Pipeline.ps1 -Repository <owner>/intune-app-pipeline
 ```
@@ -48,17 +53,19 @@ Repository  contoso/intune-app-pipeline (private)
 Entra ID
   would   App registration intune-app-pipeline, without a secret
   would   Its enterprise application
-  would   Trust for repo:contoso@123/intune-app-pipeline@456:environment:production
+  would   Trust for repo:contoso@123/intune-app-pipeline@456:ref:refs/heads/main
   would   Permission DeviceManagementApps.ReadWrite.All (all apps in Intune, nothing else)
   would   Pilot group Intune apps - pilot
 
 GitHub
-  would   Environment production, only for the main branch
+  would   Merging a pull request makes one commit (squash)
   would   Rule for main: pull request, green 'All checks', 0 approval(s)
   would   The daily job may open pull requests
   would   Variable AZURE_TENANT_ID = 11111111-…
   …
 ```
+
+**GitHub Free** has no rules for private repositories. The script notices that, leaves the rule out, and says who can write to the repository instead.
 
 Useful options:
 
@@ -66,9 +73,9 @@ Useful options:
 |---|---|
 | `-PilotGroupId <id>` | Use a group that already exists, such as your pilot users |
 | `-Everyone <id>` | Update the members of one group instead of all devices |
-| `-RequiredReviews 1` | A second person has to approve each pull request. Use this as soon as there are two of you |
+| `-RequiredReviews 1` | A second person has to approve each pull request. Use this as soon as there are two of you. Needs GitHub Team |
 
-The script can run again at any time. It only changes what doesn't fit.
+The script can run again at any time. It only changes what doesn't fit. After an upgrade from GitHub Free to Team, run it once more to add the rule for `main`.
 
 ## 3. Check Multi Admin Approval
 
@@ -106,13 +113,21 @@ Put in the test laptop and a few colleagues who tell you when something is wrong
    gh variable set LIVE --body true --repo <owner>/intune-app-pipeline
    ```
 
+   Merge one pull request before you do this, for example a new `owner` in an app file. Then you have also seen the deploy job accept a change.
+
 From now on it runs by itself: after every merge, and every weekday at 08:00 Singapore time. To stop everything for a while, set `LIVE` to `false`. Rollouts that have already started go on in Intune, but nobody new gets one.
 
 ## Everyday work
 
 When you start **deploy** by hand, **Only show the plan** is on. Switch it off when you mean it.
 
-**Approve an update.** Open the pull request, look at the test result and the release notes, and merge. GitHub may show **Approve workflows to run** because a bot opened it. You can ignore that: the daily job has already started the checks.
+**Approve an update.** Open the pull request, look at the test result and the release notes, and merge when *All checks* is green. On GitHub Free nothing stops you from merging too early, but the deploy job then leaves the app out until the checks are green. GitHub may show **Approve workflows to run** because a bot opened it. You can ignore that: the daily job has already started the checks.
+
+**Change something yourself.** Always with a pull request, also when you work alone. The deploy job leaves out an app that was changed on `main` directly, and stops completely when the code or the settings were. If the change was wrong, take it back with a pull request. When `main` is right again, approve it as it is, with the command from the run's summary:
+
+```powershell
+gh variable set APPROVED_COMMIT --repo <owner>/intune-app-pipeline --body <commit>
+```
 
 **Skip a version.** Close the pull request. The next version gets a new one.
 
@@ -165,7 +180,10 @@ You don't have to get `signedBy` and `installed.name` right the first time. Open
 | `Entra sign-in failed … AADSTS700213` | Entra doesn't trust this repository, for example after a rename | Run the setup script again |
 | `HTTP 403` in the first run | A new permission takes a few minutes to work | Wait and run it again |
 | `Multi Admin Approval protects apps` | The pipeline isn't excluded | Step 3 |
-| `GitHub Actions is not permitted to create or approve pull requests` | The setting is off, perhaps by your organization | Run the setup script again, or ask the owner of the organization |
+| `GitHub Actions is not permitted to create or approve pull requests` | The setting is off, perhaps by your organization | Step 1, then run the setup script again |
+| `didn't come from a merged pull request` | Someone changed `main` directly | [Everyday work](#everyday-work), *Change something yourself* |
+| `was merged while its checks are still running` | Merged too early | Wait until they're green, then run **deploy** again. The next daily run does it too |
+| `was merged, but its checks aren't green` | The version or the change has a problem | Look at the checks. If it was a hiccup, run them again. If not, take the change back and approve `main` as above |
 | `the download isn't the approved file` | The vendor replaced the file | Don't just update the hash. Find out why, or wait for the next version |
 | `comes from another address` | The vendor moved, or something is wrong | Check with the vendor, then change `installer.from` |
 | Nothing happens on a laptop | Laptops check in every few hours | Sync it, then look at `AppPipeline.log` |

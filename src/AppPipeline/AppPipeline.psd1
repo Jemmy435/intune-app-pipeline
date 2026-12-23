@@ -20,6 +20,7 @@
         'Get-ManagedApp'
         'Get-PipelineConfig'
         'Get-RingDecision'
+        'Get-UnapprovedChange'
         'Get-WingetVersion'
         'Initialize-PipelineTransport'
         'Initialize-WingetCopy'

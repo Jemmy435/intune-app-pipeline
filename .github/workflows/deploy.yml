@@ -36,18 +36,21 @@ jobs:
     if: ${{ vars.AZURE_CLIENT_ID != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    # Entra only accepts jobs in this environment. Limit it to the main branch (docs/setup.md).
-    environment: production
     permissions:
       contents: read
-      id-token: write
+      id-token: write # sign in to Entra ID, which only accepts jobs on main
+      pull-requests: read # check that everything came through a pull request
+      checks: read # and that its checks were green
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the history tells which pull request each app came from
       - name: Plan and carry out
         shell: pwsh
         env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APPROVED_COMMIT: ${{ vars.APPROVED_COMMIT }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           PILOT_GROUP_ID: ${{ vars.PILOT_GROUP_ID }}
@@ -57,4 +60,4 @@ jobs:
           APP: ${{ inputs.app }}
           ACTION: ${{ inputs.action || 'none' }}
           DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) || (github.event_name != 'workflow_dispatch' && vars.LIVE != 'true') }}
-        run: ./scripts/Deploy.ps1 -App $env:APP -Action $env:ACTION -DryRun:($env:DRY_RUN -eq 'true')
+        run: ./scripts/Deploy.ps1 -RequireApproval -App $env:APP -Action $env:ACTION -DryRun:($env:DRY_RUN -eq 'true')

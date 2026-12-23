@@ -40,8 +40,9 @@ People who don't have an app yet find it in Company Portal and install it withou
 ## Security
 
 - **Four checks before a file reaches a laptop.** It has to come from the vendor's fixed address, match the approved SHA-256, carry the expected signature, and install cleanly on a test machine. The hash is checked again right before the upload.
-- **Approval is separate from the work.** The bot can only propose. A person merges, `main` accepts nothing without green checks, and Git keeps who approved what, and when.
-- **No stored password.** GitHub signs in to Entra ID with a short-lived proof of identity (OIDC). Entra accepts it only from this repository's `production` environment, which only the `main` branch can use.
+- **Approval is separate from the work.** The bot can only propose. A person merges, and Git keeps who approved what, and when.
+- **Only tested pull requests are deployed.** Before each run, the deploy job asks GitHub where every change came from. Whatever reached `main` without a pull request with green checks stays out. On a paid plan or in a public repository, GitHub doesn't even let it in.
+- **No stored password.** GitHub signs in to Entra ID with a short-lived proof of identity (OIDC). Entra accepts it only from the `main` branch of this repository.
 - **One permission:** `DeviceManagementApps.ReadWrite.All`. It covers all apps in Intune, because Microsoft offers nothing smaller. The job that holds it loads no third-party code: only this repository and GitHub's own checkout action, pinned to a commit.
 - **It keeps its hands off.** The pipeline only touches entries that carry its own note. Apps you made by hand are never changed.
 
@@ -51,7 +52,8 @@ People who don't have an app yet find it in Company Portal and install it withou
 |---|---|
 | Microsoft 365 | Nothing on top of Business Premium (Intune Plan 1) |
 | GitHub, public repository | Free |
-| GitHub, private repository | A paid plan, because the rules that protect `main` need one: Pro for one person, or Team at $4 per user a month (December 2026). The run time fits into the minutes that come with it |
+| GitHub, private repository | Free, as long as you're the only one who can write to it ([why](docs/decisions.md#14-github-free-is-enough-for-one-person)). For more people: Team, at $4 a month for every member of the organization |
+| Run time in a private repository | About $5 a month for 10 apps and $9 for 20. GitHub includes $12 a month on Free and $18 on Team (December 2026) |
 | Teams card, heartbeat | Free. Azure isn't used at all |
 
 ## Set it up

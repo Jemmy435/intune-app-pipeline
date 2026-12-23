@@ -10,6 +10,10 @@ The folder with the approved apps.
 
 .PARAMETER DryRun
 Only show the plan.
+
+.PARAMETER RequireApproval
+Deploy only what came through a tested pull request (Get-UnapprovedChange). The workflow always uses this. It needs the
+history of main, GITHUB_REPOSITORY, GITHUB_TOKEN and APPROVED_COMMIT.
 #>
 [CmdletBinding()]
 param(
@@ -19,6 +23,8 @@ param(
     [string]$Action = 'none',
 
     [switch]$DryRun,
+
+    [switch]$RequireApproval,
 
     [string]$Path = (Join-Path -Path $PSScriptRoot -ChildPath '../apps')
 )
@@ -35,9 +41,19 @@ if ($App -and $apps.Key -notcontains $App) {
     throw "There is no apps/$App.json."
 }
 
-$report = Invoke-Deployment -App $apps -Config (Get-PipelineConfig -Path (Join-Path -Path $root -ChildPath 'config.json')) `
-    -WorkFolder (Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath 'packages') `
-    -ManualApp $App -ManualAction ($Action -replace '^none$') -DryRun:$DryRun
+$unapproved = [pscustomobject]@{ Everything = @(); Apps = @{} }
+if ($RequireApproval) {
+    $unapproved = Get-UnapprovedChange -Folder $root -App $apps.Key -Repository $env:GITHUB_REPOSITORY -Token $env:GITHUB_TOKEN -Since $env:APPROVED_COMMIT
+}
+if ($unapproved.Everything) {
+    # The code or the settings aren't approved, so they don't get to touch Intune.
+    $report = [pscustomobject]@{ Steps = @(); Problems = $unapproved.Everything }
+}
+else {
+    $report = Invoke-Deployment -App $apps -Config (Get-PipelineConfig -Path (Join-Path -Path $root -ChildPath 'config.json')) `
+        -WorkFolder (Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath 'packages') `
+        -ManualApp $App -ManualAction ($Action -replace '^none$') -Refused $unapproved.Apps -DryRun:$DryRun
+}
 
 $words = @{
     StartPilot = 'Pilot started'; Promote = 'Now for everyone'; Stop = 'Stopped'; Ask = 'Needs you'; Wait = 'In the pilot'; Done = 'Up to date'
@@ -61,6 +77,12 @@ foreach ($problem in $report.Problems) {
     $text.Add('')
     $text.Add("**Failed:** $problem")
 }
+if ($unapproved.Everything -or $unapproved.Apps.Count) {
+    $text.Add('')
+    $text.Add('Only tested pull requests are deployed. If main is right as it is, approve it by hand:')
+    $text.Add('')
+    $text.Add("    gh variable set APPROVED_COMMIT --repo $env:GITHUB_REPOSITORY --body $(git -C $root rev-parse HEAD)")
+}
 $text | Write-Output
 if ($env:GITHUB_STEP_SUMMARY) {
     $text | Add-Content -Path $env:GITHUB_STEP_SUMMARY
@@ -69,6 +91,9 @@ if ($env:GITHUB_STEP_SUMMARY) {
 if ($env:TEAMS_WEBHOOK_URL -and -not $DryRun) {
     $runUrl = if ($env:GITHUB_RUN_ID) { "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" } else { '' }
     Send-TeamsCard -Url $env:TEAMS_WEBHOOK_URL -Report $report -RunUrl $runUrl
+}
+if ($unapproved.Everything) {
+    throw 'Nothing was deployed, because the code or the settings on main didn''t come through a tested pull request.'
 }
 if ($report.Problems) {
     throw "$(@($report.Problems).Count) app(s) failed. The others were handled."

@@ -9,6 +9,9 @@ function Invoke-Deployment {
     .PARAMETER DryRun
     Only plan. Nothing in Intune changes and nothing is downloaded.
 
+    .PARAMETER Refused
+    Apps that may not be deployed, by key, with the reasons (Get-UnapprovedChange).
+
     .OUTPUTS
     An object with Steps (what was planned or done) and Problems (what went wrong).
     #>
@@ -25,6 +28,8 @@ function Invoke-Deployment {
 
         [switch]$DryRun,
 
+        [hashtable]$Refused = @{},
+
         [string]$ManualApp = '',
 
         [ValidateSet('', 'promote', 'retry')]
@@ -38,6 +43,9 @@ function Invoke-Deployment {
 
     foreach ($item in $App) {
         try {
+            if ($Refused[$item.Key]) {
+                throw ($Refused[$item.Key] -join ' ')
+            }
             $entries = @($all | Where-Object App -eq $item.Key)
             $now = & $script:Transport.Now
             $results = @{}

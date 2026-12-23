@@ -142,6 +142,7 @@ function New-FakeIntune {
         Cards           = [System.Collections.Generic.List[object]]::new()
         Problems        = [System.Collections.Generic.List[string]]::new()
         Faults          = [System.Collections.Generic.List[hashtable]]::new()
+        Pulls           = @{}
         MinutesPerBlock = 0
         IsCut           = $false
         Count           = 0
@@ -155,6 +156,20 @@ function New-FakeIntune {
         -Download { param([string]$Uri, [string]$Path) Save-FakeInstaller -Fake $fake -Uri $Uri -Path $Path }.GetNewClosure() `
         -Now { $fake.Now }.GetNewClosure()
     $fake
+}
+
+function New-FakePull {
+    # A pull request as GitHub's GraphQL API describes it. Checks holds how each run of 'All checks' ended.
+    param([int]$Number, [string]$MergedBy = 'User', [string[]]$Checks = @('SUCCESS'), [string]$Base = 'main', [bool]$Merged = $true, [string]$CheckedBy = 'github-actions')
+
+    $suites = foreach ($check in $Checks) {
+        $run = if ($check -eq 'RUNNING') { @{ status = 'IN_PROGRESS'; conclusion = $null } } else { @{ status = 'COMPLETED'; conclusion = $check } }
+        @{ app = @{ slug = $CheckedBy }; checkRuns = @{ nodes = @($run) } }
+    }
+    @{
+        number = $Number; merged = $Merged; baseRefName = $Base; mergedBy = @{ __typename = $MergedBy }
+        commits = @{ nodes = @(@{ commit = @{ checkSuites = @{ nodes = @($suites | Where-Object { $_ }) } } }) }
+    }
 }
 
 function Save-FakeInstaller {
@@ -210,6 +225,16 @@ function Invoke-FakeIntune {
             $token = "graph-token-$($Fake.Tokens.Count + 1)"
             $Fake.Tokens[$token] = $Fake.Now.AddSeconds(3599)
             return New-Answer 200 @{ access_token = $token; expires_in = 3599 }
+        }
+        # GitHub: the pull request that each commit came from
+        '^POST https://api\.github\.com/graphql$' {
+            if ($Request.Headers.Authorization -cne 'Bearer github-token') { return New-Answer 401 }
+            $question = $Request.Body | ConvertFrom-Json
+            $commits = [ordered]@{}
+            foreach ($match in [regex]::Matches($question.query, '(c\d+): object\(oid: "([0-9a-f]{40})"\)')) {
+                $commits[$match.Groups[1].Value] = @{ associatedPullRequests = @{ nodes = @($Fake.Pulls[$match.Groups[2].Value] | Where-Object { $_ }) } }
+            }
+            return New-Answer 200 @{ data = @{ repository = $(if ("$($question.variables.owner)/$($question.variables.name)" -eq 'contoso/apps') { $commits }) } }
         }
         # Teams
         '^POST https://teams\.example/' {
@@ -460,7 +485,7 @@ function Get-FakeState {
 function Get-FakeWrite {
     # Every call that changes something in Intune.
     param($Fake)
-    @($Fake.Requests | Where-Object { $_ -match '^(POST|PUT|PATCH|DELETE) ' -and $_ -notmatch 'login\.microsoftonline\.com|/exportJobs$|teams\.example' })
+    @($Fake.Requests | Where-Object { $_ -match '^(POST|PUT|PATCH|DELETE) ' -and $_ -notmatch 'login\.microsoftonline\.com|/exportJobs$|teams\.example|api\.github\.com' })
 }
 
 function Invoke-TestRun {

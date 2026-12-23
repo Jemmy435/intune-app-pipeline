@@ -47,20 +47,22 @@ BeforeAll {
         $hub = $global:Setup.GitHub
         $global:LASTEXITCODE = 0
         if ($method -ne 'GET') { $global:Setup.Writes.Add("$method $path") }
+        $upgrade = 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)'
         $answer = switch -Regex ("$method $path") {
             '^GET $' { $hub.Repo }
+            '^PATCH $' { foreach ($field in $data.PSObject.Properties) { $hub.Repo[$field.Name] = $field.Value } }
+            '^GET /commits/main$' { @{ sha = $hub.Main } }
+            '^GET /collaborators' { , @(@($hub.Writers | ForEach-Object { @{ login = $_; permissions = @{ pull = $true; push = $true } } }) + @{ login = 'reader'; permissions = @{ pull = $true; push = $false } }) }
+            '^\w+ /rulesets' { if ($hub.Refusal) { $global:LASTEXITCODE = 1; $hub.Refusal; break } elseif ($hub.IsFree -or ($hub.IsLate -and $method -eq 'POST')) { $global:LASTEXITCODE = 1; $upgrade; break } }
             '^GET /actions/oidc/customization/sub$' { @{ use_default = $true; sub_claim_prefix = $hub.Prefix } }
-            '^GET /environments/production$' { if (-not $hub.Environment) { $global:LASTEXITCODE = 1; 'gh: Not Found (HTTP 404)' } else { @{ deployment_branch_policy = $hub.Environment } } }
-            '^GET /environments/production/deployment-branch-policies$' { @{ branch_policies = @($hub.Branches) } }
             '^GET /rulesets$' { , @($hub.Rules) }
             '^GET /actions/permissions/workflow$' { $hub.Workflow }
             '^GET /actions/variables' { @{ variables = @($hub.Variables.Keys | ForEach-Object { @{ name = $_; value = $hub.Variables[$_] } }) } }
             '^GET /actions/secrets' { @{ secrets = @() } }
-            '^PUT /environments/production$' { $hub.Environment = $data.deployment_branch_policy }
-            '^POST /environments/production/deployment-branch-policies$' { $hub.Branches += @{ id = 9; name = $data.name } }
-            '^DELETE /environments/production/deployment-branch-policies/(\d+)$' { $id = $Matches[1]; $hub.Branches = @($hub.Branches | Where-Object { $_.id -ne $id }) }
             '^POST /rulesets$' { $hub.Rules += $data }
-            '^PUT /actions/permissions/workflow$' { $hub.Workflow = $data }
+            '^PUT /actions/permissions/workflow$' {
+                if ($hub.IsForbidden) { $global:LASTEXITCODE = 1; 'gh: Pull request approvals are disabled for this organization (HTTP 409)' } else { $hub.Workflow = $data }
+            }
             '^POST /actions/variables$' { $hub.Variables[$data.name] = $data.value }
             '^PATCH /actions/variables/(.+)$' { $hub.Variables[$data.name] = $data.value }
             default { throw "The fake GitHub doesn't know: $method $path" }
@@ -80,9 +82,10 @@ Describe 'Install-Pipeline.ps1' {
             Writes = [System.Collections.Generic.List[string]]::new(); Slept = 0; NotYet = 0
             Entra  = @{ Apps = @(); Principals = @(); Trusts = @(); Grants = @(); Groups = @() }
             GitHub = @{
-                Repo        = @{ id = 456; name = 'apps'; full_name = 'contoso/apps'; owner = @{ login = 'contoso'; id = 123 }; default_branch = 'main'; visibility = 'private'; permissions = @{ admin = $true } }
+                Repo        = @{ id = 456; name = 'apps'; full_name = 'contoso/apps'; owner = @{ login = 'contoso'; id = 123 }; default_branch = 'main'; visibility = 'private'; permissions = @{ admin = $true }; allow_squash_merge = $true; allow_merge_commit = $true; allow_rebase_merge = $true }
                 Prefix      = 'repo:contoso@123/apps@456'
-                Environment = $null; Branches = @(); Rules = @(); Variables = @{}
+                Main        = 'a' * 40; IsFree = $false; IsLate = $false; IsForbidden = $false; Refusal = ''; Writers = @('jemmy')
+                Rules       = @(); Variables = @{}
                 Workflow    = @{ default_workflow_permissions = 'read'; can_approve_pull_request_reviews = $false }
             }
         }
@@ -91,7 +94,7 @@ Describe 'Install-Pipeline.ps1' {
     It 'only shows the plan without -Apply' {
         $output = & $script -Repository 'contoso/apps' | Out-String
         $output | Should -Match 'Tenant      Contoso \(contoso\.example\)'
-        @([regex]::Matches($output, '(?m)^  would ')).Count | Should -Be 12
+        @([regex]::Matches($output, '(?m)^  would ')).Count | Should -Be 13
         $output | Should -Match 'Nothing was changed'
         $global:Setup.Writes | Should -HaveCount 0
     }
@@ -100,24 +103,77 @@ Describe 'Install-Pipeline.ps1' {
         $null = & $script -Repository 'contoso/apps' -Apply
         $entra = $global:Setup.Entra
         $hub = $global:Setup.GitHub
-        $entra.Trusts[0].subject | Should -Be 'repo:contoso@123/apps@456:environment:production'
+        $entra.Trusts[0].subject | Should -Be 'repo:contoso@123/apps@456:ref:refs/heads/main'
         $entra.Trusts[0].audiences | Should -Be 'api://AzureADTokenExchange'
         $entra.Grants[0].appRoleId | Should -Be 'role-1'
         $entra.Grants[0].principalId | Should -Be $entra.Principals[0].id
         $entra.Apps[0].PSObject.Properties.Name -match 'password|key' | Should -BeNullOrEmpty
-        $hub.Branches.name | Should -Be 'main'
+        $hub.Repo.allow_squash_merge | Should -BeTrue
+        $hub.Repo.allow_merge_commit, $hub.Repo.allow_rebase_merge | Should -Be $false, $false
+        $hub.Rules | Should -HaveCount 1
+        $hub.Rules[0].conditions.ref_name.include | Should -Be '~DEFAULT_BRANCH'
+        $hub.Rules[0].rules.type | Should -Be 'deletion', 'non_fast_forward', 'pull_request', 'required_status_checks'
+        $hub.Rules[0].rules[3].parameters.required_status_checks.context | Should -Be 'All checks'
         $hub.Variables.AZURE_CLIENT_ID | Should -Be 'client-1'
         $hub.Variables.PILOT_GROUP_ID | Should -Be $entra.Groups[0].id
         $hub.Variables.EVERYONE_GROUP_ID | Should -Be 'allDevices'
+        $hub.Variables.APPROVED_COMMIT | Should -Be ('a' * 40)
         $hub.Workflow.can_approve_pull_request_reviews | Should -BeTrue
 
+        # main moves on, but only a person may approve that.
+        $hub.Main = 'b' * 40
         $global:Setup.Writes.Clear()
         $output = & $script -Repository 'contoso/apps' -Apply | Out-String
         $global:Setup.Writes | Should -HaveCount 0
-        @([regex]::Matches($output, '(?m)^  ok ')).Count | Should -Be 12
+        @([regex]::Matches($output, '(?m)^  ok ')).Count | Should -Be 13
         $output | Should -Match 'gh variable set LIVE'
         $hub.Variables.LIVE = 'true'
         & $script -Repository 'contoso/apps' -Apply | Out-String | Should -Not -Match 'gh variable set LIVE'
+    }
+
+    It 'does without the rule on GitHub Free, and says who can write' {
+        $hub = $global:Setup.GitHub
+        $hub.IsFree = $true
+        $output = & $script -Repository 'contoso/apps' | Out-String
+        $output | Should -Match 'contoso/apps \(private, GitHub Free\)'
+        @([regex]::Matches($output, '(?m)^  would ')).Count | Should -Be 12
+        $global:Setup.Writes | Should -HaveCount 0
+
+        $output = & $script -Repository 'contoso/apps' -Apply | Out-String
+        $output | Should -Match 'Only jemmy can write to this repository'
+        $global:Setup.Entra.Trusts[0].subject | Should -Be 'repo:contoso@123/apps@456:ref:refs/heads/main'
+        $global:Setup.Writes -match 'rulesets' | Should -BeNullOrEmpty
+        $hub.Variables.APPROVED_COMMIT | Should -Be ('a' * 40)
+
+        $global:Setup.Writes.Clear()
+        $hub.Writers = @('jemmy', 'someone')
+        & $script -Repository 'contoso/apps' -Apply | Out-String | Should -Match '2 people can change main directly: jemmy, someone\.'
+        $global:Setup.Writes | Should -HaveCount 0
+    }
+
+    It 'goes on when GitHub only says at the end that the rule needs a paid plan' {
+        $global:Setup.GitHub.IsLate = $true
+        $output = & $script -Repository 'contoso/apps' -Apply | Out-String
+        $output | Should -Match '(?m)^  open    Rule for main: .+\r?\n          GitHub Free can''t protect main'
+        $global:Setup.GitHub.Variables.APPROVED_COMMIT | Should -Be ('a' * 40)
+    }
+
+    It 'adds the rule after an upgrade, and leaves the rest alone' {
+        $hub = $global:Setup.GitHub
+        $hub.IsFree = $true
+        $null = & $script -Repository 'contoso/apps' -Apply
+        $hub.IsFree = $false
+        $global:Setup.Writes.Clear()
+        $null = & $script -Repository 'contoso/apps' -Apply
+        $global:Setup.Writes | Should -Be 'POST /rulesets'
+        $hub.Rules[0].name | Should -Be 'Only tested pull requests'
+    }
+
+    It 'goes on and says who can help when the organization forbids pull requests by GitHub Actions' {
+        $global:Setup.GitHub.IsForbidden = $true
+        $output = & $script -Repository 'contoso/apps' -Apply | Out-String
+        $output | Should -Match '(?m)^  open    The daily job may open pull requests\r?\n          contoso doesn''t allow this yet\. An owner of the organization can: '
+        $global:Setup.GitHub.Variables.AZURE_CLIENT_ID | Should -Be 'client-1'
     }
 
     It 'tries again while Entra does not know the new app everywhere yet' {
@@ -133,14 +189,7 @@ Describe 'Install-Pipeline.ps1' {
         $global:Setup.Writes.Clear()
         $null = & $script -Repository 'contoso/apps' -Apply
         $global:Setup.Writes | Should -HaveCount 1
-        $global:Setup.Entra.Trusts[0].subject | Should -Be 'repo:contoso@123/other@456:environment:production'
-    }
-
-    It 'closes an environment that other branches could use' {
-        $global:Setup.GitHub.Environment = @{ protected_branches = $false; custom_branch_policies = $true }
-        $global:Setup.GitHub.Branches = @(@{ id = 1; name = '*' })
-        $null = & $script -Repository 'contoso/apps' -Apply
-        $global:Setup.GitHub.Branches.name | Should -Be 'main'
+        $global:Setup.Entra.Trusts[0].subject | Should -Be 'repo:contoso@123/other@456:ref:refs/heads/main'
     }
 
     It 'can use a group that is already there' {
@@ -153,10 +202,12 @@ Describe 'Install-Pipeline.ps1' {
         @{ What = 'two apps with the same name'; Change = { $global:Setup.Entra.Apps = @([pscustomobject]@{ displayName = 'intune-app-pipeline' }, [pscustomobject]@{ displayName = 'intune-app-pipeline' }) }; Message = 'Entra has 2 applications*' }
         @{ What = 'no administrator'; Change = { $global:Setup.GitHub.Repo.permissions.admin = $false }; Message = 'You aren''t an administrator*' }
         @{ What = 'another default branch'; Change = { $global:Setup.GitHub.Repo.default_branch = 'master' }; Message = '*The workflows expect main.' }
+        @{ What = 'reviews on GitHub Free'; Change = { $global:Setup.GitHub.IsFree = $true }; Options = @{ RequiredReviews = 1 }; Message = 'GitHub Free can''t demand reviews*' }
+        @{ What = 'GitHub says no for another reason'; Change = { $global:Setup.GitHub.Refusal = 'gh: Resource not accessible by personal access token (HTTP 403)' }; Message = 'GitHub refused GET /rulesets: gh: Resource not accessible*' }
     ) {
-        param($Change, $Message)
+        param($Change, $Message, $Options = @{})
         & $Change
-        { & $script -Repository 'contoso/apps' -Apply } | Should -Throw -ExpectedMessage $Message
+        { & $script -Repository 'contoso/apps' -Apply @Options } | Should -Throw -ExpectedMessage $Message
         $global:Setup.Writes | Should -HaveCount 0
     }
 }
