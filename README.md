@@ -72,13 +72,11 @@ Until that is done, only the checks and the daily search run, and the deploy job
 
 ## Tests
 
+GitHub runs them for every pull request. It also installs, updates and removes each changed app on a clean Windows machine, as SYSTEM, the way Intune's agent does it. To run the code tests yourself:
+
 ```powershell
 Invoke-Pester (Get-ChildItem ./tests -Filter *.Tests.ps1).FullName
 ```
-
-- **An Intune in memory** ([tests/FakeIntune.psm1](tests/FakeIntune.psm1)) plays weeks of rollouts: good and bad pilots, a Friday, a newer version during a pilot, a revert, runs that are cut off at every step. It checks each request against Microsoft's Graph schema and opens each uploaded package with its keys, as Intune does.
-- **The package format** is compared with a package from Microsoft's own packaging tool. One piece of code has to open both.
-- **Real installs.** Every app is installed, updated and removed on Windows as SYSTEM, started by a 32-bit process, because that is how Intune's agent does it.
 
 ## Limits
 
