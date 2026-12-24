@@ -177,7 +177,7 @@ You don't have to get `signedBy` and `installed.name` right the first time. Open
 | `processes` | The app's programs, if an update has to wait while one is open |
 
 ```powershell
-./scripts/Show-MacPackage.ps1 https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_macOS_universal.pkg
+./scripts/Show-MacPackage.ps1 https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_universal.pkg
 ```
 
 It works on any computer. If it lists more than one ID, take the app's own.
