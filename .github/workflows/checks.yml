@@ -8,7 +8,7 @@ on:
   workflow_dispatch: # the daily job starts it for its own pull requests
     inputs:
       all_apps:
-        description: 'Test every app on Windows, not only the changed ones'
+        description: 'Test every app on a clean machine, not only the changed ones'
         type: boolean
 
 permissions:
@@ -72,7 +72,8 @@ jobs:
     name: Which apps changed
     runs-on: ubuntu-latest
     outputs:
-      apps: ${{ steps.pick.outputs.apps }}
+      windows: ${{ steps.pick.outputs.windows }}
+      mac: ${{ steps.pick.outputs.mac }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,17 +86,19 @@ jobs:
         run: |
           $changed = @(git diff --name-only --diff-filter=AM origin/main...HEAD)
           if ($LASTEXITCODE) { throw 'git diff failed.' }
-          $apps = ./scripts/Select-TestApp.ps1 -ChangedFile $changed -All:($env:ALL_APPS -eq 'true')
-          "apps=$apps" | Tee-Object -FilePath $env:GITHUB_OUTPUT -Append
+          foreach ($platform in 'windows', 'mac') {
+            $apps = ./scripts/Select-TestApp.ps1 -Platform $platform -ChangedFile $changed -All:($env:ALL_APPS -eq 'true')
+            "$platform=$apps" | Tee-Object -FilePath $env:GITHUB_OUTPUT -Append
+          }
 
   app:
     name: Test ${{ matrix.app }}
     needs: pick
-    if: needs.pick.outputs.apps != '[]'
+    if: needs.pick.outputs.windows != '[]'
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.pick.outputs.apps) }}
+        app: ${{ fromJSON(needs.pick.outputs.windows) }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -114,10 +117,38 @@ jobs:
           APP: ${{ matrix.app }}
         run: ./scripts/Test-App.ps1 -App $env:APP -PreviousPath ./approved/apps
 
+  mac-app:
+    name: Test ${{ matrix.app }}
+    needs: pick
+    if: needs.pick.outputs.mac != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.pick.outputs.mac) }}
+    # An Intel Mac, because GitHub has too few with Apple silicon (December 2026): jobs wait for 15 minutes and are cancelled.
+    # The packages are universal. For one that isn't, set the variable MAC_RUNNER to macos-latest.
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-26-intel' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the app files that are approved now
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: approved
+          persist-credentials: false
+      - name: Install and update it like Intune does
+        shell: pwsh
+        env:
+          APP: ${{ matrix.app }}
+        run: ./scripts/Test-MacApp.ps1 -App $env:APP -PreviousPath ./approved/apps
+
   # One fixed name for branch protection, whichever apps changed.
   result:
     name: All checks
-    needs: [code, laptop, secrets, pick, app]
+    needs: [code, laptop, secrets, pick, app, mac-app]
     if: always()
     runs-on: ubuntu-latest
     steps:

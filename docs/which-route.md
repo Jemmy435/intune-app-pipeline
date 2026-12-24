@@ -1,16 +1,18 @@
 # Which route for which app?
 
-What Microsoft 365 Business Premium can do about app updates, what the alternatives cost, and when this pipeline is the wrong choice. Prices and features are from December 2026.
+What Microsoft 365 Business Premium can do about app updates on Windows laptops and Macs, what the alternatives cost, and when this pipeline is the wrong choice. Prices and features are from December 2026.
 
 ## The starting point
 
-Business Premium includes Intune Plan 1. That is enough to install Windows apps (Win32), to show them in Company Portal and to see what failed. It doesn't include Enterprise App Management, Microsoft's catalog of ready-made apps, which can also update them. That is an [add-on for $2 per user a month](https://scopable.io/blog/microsoft-intune-msp-pricing-scope). Microsoft 365 E5 has [included it since July 2026](https://endpointweekly.com/blog/intune-suite-m365-e3-e5-july-2026.html).
+Business Premium includes Intune Plan 1. That is enough to install apps on Windows laptops and Macs, to show them in Company Portal and to see what failed. It doesn't include Enterprise App Management, Microsoft's catalog of ready-made Windows apps, which can also update them. That is an [add-on for $2 per user a month](https://scopable.io/blog/microsoft-intune-msp-pricing-scope). Microsoft 365 E5 has [included it since July 2026](https://endpointweekly.com/blog/intune-suite-m365-e3-e5-july-2026.html).
 
 ## The three routes
 
-### 1. Microsoft Store app
+### 1. The store
 
-Check this first. If the app is in the Store, add it in Intune as **Microsoft Store app (new)**. It costs nothing, needs no packaging and [keeps itself up to date](https://learn.microsoft.com/mem/intune/apps/store-apps-microsoft).
+Check this first. If the app is in the Microsoft Store, add it in Intune as **Microsoft Store app (new)**. It costs nothing, needs no packaging and [keeps itself up to date](https://learn.microsoft.com/mem/intune/apps/store-apps-microsoft).
+
+On a Mac that is the App Store, through Apple Business Manager. Get the app there, connect Apple Business Manager with Intune, and switch on [**Automatic app updates**](https://learn.microsoft.com/en-us/intune/app-management/deployment/manage-vpp-apple) for its token.
 
 Given up: Intune can't [schedule or delay these updates](https://learn.microsoft.com/en-us/training/modules/deploy-manage-applications-intune/04-deploy-microsoft-store-apps), so there is no pilot.
 
@@ -29,11 +31,14 @@ It's also the better route when a tool's own updater is a risk. Notepad++'s was 
 | | Cost | Good | Missing |
 |---|---|---|---|
 | **This pipeline** | $0 (public) or a paid GitHub plan (private) | Test, approval, pilot, stop at the first failure, history | You look after it yourself, and each new app needs a file |
-| **[Winget-AutoUpdate](https://github.com/Romanitho/Winget-AutoUpdate)** on every laptop | $0 | Little to set up, updates daily | No test, no approval, no pilot: a bad version is everywhere the same day |
-| **Enterprise App Management** | $2 per user a month: $720 a year for 30 people | Microsoft packages the apps | [Automatic updates](https://www.recastsoftware.com/resources/microsoft-intune-enterprise-application-management-auto-update-now-generally-available/) only for apps in the catalog that are assigned as required |
+| **[Winget-AutoUpdate](https://github.com/Romanitho/Winget-AutoUpdate)** on every laptop | $0 | Little to set up, updates daily | Windows only. No test, no approval, no pilot: a bad version is everywhere the same day |
+| **[IntuneBrew](https://github.com/ugurkocde/IntuneBrew)** | $0 | Uploads hundreds of Mac apps to Intune, and newer versions with one command | Mac only. Testing, approving and a pilot are up to you |
+| **Enterprise App Management** | $2 per user a month: $720 a year for 30 people | Microsoft packages the apps | [Automatic updates](https://www.recastsoftware.com/resources/microsoft-intune-enterprise-application-management-auto-update-now-generally-available/) only for apps in the catalog that are assigned as required. Windows only |
 | **[Patch My PC](https://patchmypc.com/pricing)** | From $3,500 a year, for up to 1,000 devices | Over 4,000 apps, published to Intune for you, with support | The price, for a small company |
 
 **Choose Winget-AutoUpdate** when nobody has time to look at a pull request a few times a week. An update without a test is better than no update. Give it an allow list.
+
+**Choose IntuneBrew** when you have many Macs with many different apps, and you test them yourself.
 
 **Choose Enterprise App Management** when you already pay for E5, or when $2 per user is cheaper than the hours you'd spend.
 

@@ -4,10 +4,15 @@ Looks for newer versions of the approved apps and opens one pull request per app
 
 .PARAMETER App
 Only this app, and without waiting: for a security release, or for a version that was declined before.
+
+.PARAMETER DryRun
+Only say what it finds, and open nothing.
 #>
 [CmdletBinding()]
 param(
-    [string]$App = ''
+    [string]$App = '',
+
+    [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,7 +37,8 @@ function Get-PullRequestText {
 
     $app = $Update.App
     $age = if ($Update.Released) { '{0} ({1} days ago)' -f $Update.Released.ToString('yyyy-MM-dd'), [math]::Floor(([datetime]::UtcNow - $Update.Released).TotalDays) } else { 'unknown' }
-    $notes = if ($Update.ReleaseNotes) { $Update.ReleaseNotes } else { 'none on winget' }
+    $notes = if ($Update.ReleaseNotes) { $Update.ReleaseNotes } else { 'none found' }
+    $test = if ($app.platform -eq 'mac') { 'installs and updates to this version on a clean Mac' } else { 'installs, updates and removes this version on a clean Windows machine' }
     @"
 **$($app.name)** $From to **$($Update.Version)**
 
@@ -44,7 +50,7 @@ function Get-PullRequestText {
 | Signed by | $(if ($app.installer.signedBy) { "$($app.installer.signedBy), checked in the test" } else { 'not signed, as accepted in the app file' }) |
 | Owner | $($app.owner) |
 
-The test installs, updates and removes this version on a clean Windows machine. Merge when it's green and you agree with the change. The update then goes to the pilot laptops first.
+The test $test. Merge when it's green and you agree with the change. The update then goes to the pilot first.
 
 Close this pull request to skip the version.
 "@
@@ -71,7 +77,7 @@ foreach ($item in Get-AppDefinition -Path $apps -Name $names) {
         if ($update.Problem) {
             $problems.Add("$($item.name): $($update.Reason).")
         }
-        elseif ($update.Found) {
+        elseif ($update.Found -and -not $DryRun) {
             $branch = "update/$($item.Key)"
             $title = "$($item.name) $from to $($update.Version)"
             $known = @(Invoke-Tool gh pr list --head $branch --state all --limit 30 --json 'number,state,title' | ConvertFrom-Json)

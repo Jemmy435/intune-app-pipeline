@@ -190,7 +190,7 @@ Describe 'Deploy.ps1 -RequireApproval' {
         $output = & { try { & "$repo/scripts/Deploy.ps1" -RequireApproval } catch { "THROWN $_" } } | Out-String
         $output | Should -Match "\*\*Failed:\*\* 7-Zip: \[$($commit.Substring(0, 7))\]\(https://github\.com/contoso/apps/commit/$commit\) didn't come from a merged pull request\."
         $output | Should -Match "(?m)^    gh variable set APPROVED_COMMIT --repo contoso/apps --body $commit\r?$"
-        $output | Should -Match 'THROWN 1 app\(s\) failed\. The others were handled\.'
+        $output | Should -Match 'THROWN 1 problem\(s\)\. Everything else was handled\.'
         Get-Content -Path "$repo/summary.md" -Raw | Should -Match 'gh variable set APPROVED_COMMIT'
         Get-FakeState -Fake $fake | Should -HaveCount 2
         Get-FakeState -Fake $fake | Should -Not -Match '7-Zip'

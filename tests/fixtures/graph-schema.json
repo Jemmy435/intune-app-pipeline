@@ -1,5 +1,5 @@
 {
- "source": "Cut from schemas/v1.0-Prod.csdl in github.com/microsoftgraph/msgraph-metadata, December 2026",
+ "source": "Cut from schemas/v1.0-Prod.csdl in github.com/microsoftgraph/msgraph-metadata, December 2026. The types that start with macOS are from beta-Prod.csdl",
  "types": {
   "allDevicesAssignmentTarget": {
    "base": "deviceAndAppManagementAssignmentTarget",
@@ -79,6 +79,49 @@
     "uninstall",
     "availableWithoutEnrollment"
    ]
+  },
+  "macOSAppScript": {
+   "properties": {
+    "scriptContent": "Edm.String"
+   }
+  },
+  "macOSIncludedApp": {
+   "properties": {
+    "bundleId": "Edm.String",
+    "bundleVersion": "Edm.String"
+   }
+  },
+  "macOSMinimumOperatingSystem": {
+   "properties": {
+    "v10_10": "Edm.Boolean",
+    "v10_11": "Edm.Boolean",
+    "v10_12": "Edm.Boolean",
+    "v10_13": "Edm.Boolean",
+    "v10_14": "Edm.Boolean",
+    "v10_15": "Edm.Boolean",
+    "v10_7": "Edm.Boolean",
+    "v10_8": "Edm.Boolean",
+    "v10_9": "Edm.Boolean",
+    "v11_0": "Edm.Boolean",
+    "v12_0": "Edm.Boolean",
+    "v13_0": "Edm.Boolean",
+    "v14_0": "Edm.Boolean",
+    "v15_0": "Edm.Boolean",
+    "v26_0": "Edm.Boolean",
+    "v27_0": "Edm.Boolean"
+   }
+  },
+  "macOSPkgApp": {
+   "base": "mobileLobApp",
+   "properties": {
+    "ignoreVersionDetection": "Edm.Boolean",
+    "includedApps": "Collection(graph.macOSIncludedApp)",
+    "minimumSupportedOperatingSystem": "graph.macOSMinimumOperatingSystem",
+    "postInstallScript": "graph.macOSAppScript",
+    "preInstallScript": "graph.macOSAppScript",
+    "primaryBundleId": "Edm.String",
+    "primaryBundleVersion": "Edm.String"
+   }
   },
   "mimeContent": {
    "properties": {

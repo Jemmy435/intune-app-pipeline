@@ -4,10 +4,14 @@ function Get-ManagedApp {
     The apps in Intune that this pipeline made, with their ring and who they are assigned to. All others are ignored.
     #>
     [CmdletBinding()]
-    param()
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('windows', 'mac')]
+        [string]$Platform
+    )
 
-    $path = "/deviceAppManagement/mobileApps?`$filter=isof('microsoft.graph.win32LobApp')"
-    foreach ($item in Get-GraphCollection -Path $path -Label 'Reading the apps in Intune') {
+    $graph = $script:GraphApp[$Platform]
+    foreach ($item in Get-GraphCollection -Path "$($graph.Path)?`$filter=isof('$($graph.Type)')" -Label 'Reading the apps in Intune') {
         foreach ($field in 'notes', 'publishingState') {
             if (-not $item.PSObject.Properties[$field]) {
                 # Better to stop than to think that nothing exists yet and to create everything again.
@@ -19,9 +23,10 @@ function Get-ManagedApp {
             continue
         }
         # One by one: Microsoft has deprecated the list of apps with $expand=assignments.
-        $assignments = Get-GraphCollection -Path "/deviceAppManagement/mobileApps/$($item.id)/assignments" -Label 'Reading the assignments'
+        $assignments = Get-GraphCollection -Path "$($graph.Path)/$($item.id)/assignments" -Label 'Reading the assignments'
         $entry | Add-Member -NotePropertyMembers @{
             Id         = $item.id
+            Platform   = $Platform
             Published  = $item.publishingState -ne 'notPublished'
             Assignment = @($assignments | Where-Object { $_ } | ForEach-Object { ConvertFrom-GraphAssignment -Assignment $_ })
         } -PassThru
@@ -103,33 +108,79 @@ function ConvertTo-Win32App {
     }
 }
 
+function ConvertTo-MacApp {
+    <#
+    .SYNOPSIS
+    The app as Microsoft Graph wants it for a Mac (macOSPkgApp, beta).
+
+    .PARAMETER Kind
+    install: the entry in Company Portal. update: the entry for the pilot.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [object]$App,
+
+        [Parameter(Mandatory)]
+        [ValidateSet('install', 'update')]
+        [string]$Kind,
+
+        [Parameter(Mandatory)]
+        [string]$Note
+    )
+
+    $script = ConvertTo-MacScript -App $App
+    [ordered]@{
+        '@odata.type'                   = '#microsoft.graph.macOSPkgApp'
+        displayName                     = if ($Kind -eq 'update') { "Update: $($App.name) $($App.version)" } else { $App.name }
+        description                     = if ($Kind -eq 'update') { "Brings $($App.name) $($App.version) to the pilot before everyone else." } else { $App.description }
+        publisher                       = $App.publisher
+        owner                           = $App.owner
+        informationUrl                  = if ($App.releaseNotes) { $App.releaseNotes } else { $null }
+        notes                           = $Note
+        fileName                        = "$($App.Key).pkg"
+        # How Intune knows whether the app is there. False means: another version than this one doesn't count.
+        primaryBundleId                 = $App.installed.id
+        primaryBundleVersion            = $App.installed.version
+        includedApps                    = @([ordered]@{ '@odata.type' = '#microsoft.graph.macOSIncludedApp'; bundleId = $App.installed.id; bundleVersion = $App.installed.version })
+        ignoreVersionDetection          = $false
+        minimumSupportedOperatingSystem = @{ v15_0 = $true } # the oldest one that Intune supports
+        preInstallScript                = if ($script) { @{ scriptContent = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($script)) } } else { $null }
+    }
+}
+
 function Publish-IntuneApp {
     <#
     .SYNOPSIS
-    Creates an app in Intune with its content, or replaces the content of an existing one. Returns the app's ID.
+    Creates an app in Intune with its content, or replaces the content of an existing one.
 
     .DESCRIPTION
     The same steps as Microsoft's sample: create the app, ask for an upload address, upload in blocks, hand over the keys,
     and make the new content the current one. A half-finished new app is removed again.
+
+    .PARAMETER Entry
+    What the pipeline knows about it. Without an Id it's a new one, and then the Id is filled in here.
     #>
     [CmdletBinding()]
-    [OutputType([string])]
     param(
+        [Parameter(Mandatory)]
+        [object]$Entry,
+
         [Parameter(Mandatory)]
         [System.Collections.IDictionary]$Body,
 
         [Parameter(Mandatory)]
-        [object]$Package,
-
-        [string]$Id
+        [object]$Package
     )
 
-    $isNew = -not $Id
+    $graph = $script:GraphApp[$Entry.Platform]
+    $isNew = -not $Entry.Id
     if ($isNew) {
-        $Id = (Invoke-Graph -Method Post -Path '/deviceAppManagement/mobileApps' -Body $Body -Label 'Creating the app').id
+        $Entry.Id = (Invoke-Graph -Method Post -Path $graph.Path -Body $Body -Label 'Creating the app').id
     }
     try {
-        $contents = "/deviceAppManagement/mobileApps/$Id/microsoft.graph.win32LobApp/contentVersions"
+        $path = Get-EntryPath -Entry $Entry
+        $contents = "$path/$($graph.Type)/contentVersions"
         $version = (Invoke-Graph -Method Post -Path $contents -Body @{} -Label 'Creating a content version').id
         $file = Invoke-Graph -Method Post -Path "$contents/$version/files" -Label 'Announcing the file' -Body ([ordered]@{
                 '@odata.type' = '#microsoft.graph.mobileAppContentFile'
@@ -148,16 +199,15 @@ function Publish-IntuneApp {
         # For an existing app this also replaces its texts and rules, in the same call, so they always match the content.
         $change = if ($isNew) { [ordered]@{ '@odata.type' = $Body.'@odata.type' } } else { $Body }
         $change.committedContentVersion = [string]$version
-        $null = Invoke-Graph -Method Patch -Path "/deviceAppManagement/mobileApps/$Id" -Body $change -Label 'Switching to the new content'
-        Wait-AppPublished -Id $Id
+        $null = Invoke-Graph -Method Patch -Path $path -Body $change -Label 'Switching to the new content'
+        Wait-AppPublished -Entry $Entry
     }
     catch {
         if ($isNew) {
-            try { Remove-IntuneApp -Id $Id } catch { Write-Warning "A half-finished app stayed behind in Intune ($Id). The next run removes it." }
+            try { Remove-IntuneApp -Entry $Entry } catch { Write-Warning "A half-finished app stayed behind in Intune ($($Entry.Id)). The next run removes it." }
         }
         throw
     }
-    $Id
 }
 
 function Get-InstallResult {

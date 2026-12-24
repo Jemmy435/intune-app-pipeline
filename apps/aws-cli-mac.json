@@ -1,0 +1,26 @@
+{
+  "$schema": "./app.schema.json",
+  "platform": "mac",
+  "name": "AWS CLI for Mac",
+  "publisher": "Amazon Web Services",
+  "owner": "DevOps",
+  "description": "Manages AWS from the command line (aws).",
+  "homebrew": "formula/awscli",
+  "version": "2.44.5",
+  "daysBetweenUpdates": 30,
+  "installer": {
+    "type": "pkg",
+    "from": "https://awscli.amazonaws.com/AWSCLIV2-",
+    "url": "https://awscli.amazonaws.com/AWSCLIV2-2.44.5.pkg",
+    "sha256": "5CDDFC3530BFF61D7D1F555DE4FD09233D98C808C26A98E989CABC3FCFB674DB",
+    "signedBy": "AMZN Mobile LLC (94KV3E626L)"
+  },
+  "installed": {
+    "id": "com.amazon.aws.cli2",
+    "version": "2.44.5"
+  },
+  "processes": [
+    "aws"
+  ],
+  "releaseNotes": "https://github.com/aws/aws-cli/blob/2.44.5/CHANGELOG.rst"
+}

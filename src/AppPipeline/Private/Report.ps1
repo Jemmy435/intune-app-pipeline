@@ -43,11 +43,13 @@ function ConvertTo-InstallState {
         default { throw "Intune's install report has a state that the pipeline doesn't know: '$($Row.InstallState)'." }
     }
 
-    # Exit code 1618, also shown as the Windows error 0x80070652: the app was open. Not a failure, Intune tries again.
     $number = [long]0
     $isNumber = [long]::TryParse([string]$Row.ErrorCode, [ref]$number)
-    if ($state -eq 'Failed' -and $isNumber -and $number -in 1618, -2147023278, 2147944018) {
+    $code = if ($isNumber) { '0x{0:X8}' -f ($number -band 0xFFFFFFFFL) } else { 'no code' }
+    # The app was open, so nothing was installed. Not a failure: Intune tries again.
+    # On Windows that is exit code 1618 or the same as a Windows error. On a Mac it's the script before the installation that ended with an error.
+    if ($state -eq 'Failed' -and $code -in '0x00000652', '0x80070652', '0x87D3014A') {
         $state = 'Busy'
     }
-    [pscustomobject]@{ Name = $state; Code = if ($isNumber) { '0x{0:X8}' -f ($number -band 0xFFFFFFFFL) } else { 'no code' } }
+    [pscustomobject]@{ Name = $state; Code = $code }
 }

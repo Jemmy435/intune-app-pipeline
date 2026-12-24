@@ -29,4 +29,14 @@ Describe 'Get-RingDecision' {
         $decision.Action | Should -Be $Expected
         $decision.Reason | Should -Not -BeNullOrEmpty
     }
+
+    It 'never goes on without a single good result, even if the settings leave the number out: <Platform>' -TestCases @(@{ Platform = 'windows' }, @{ Platform = 'mac' }) {
+        param($Platform)
+        $loose = $config | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+        $loose.pilot = $loose.pilot | Select-Object -Property * -ExcludeProperty minInstalls, minInstallsMac
+        $entry = [pscustomobject]@{ Platform = $Platform; Ring = 'pilot'; Since = [datetime]::new(2026, 12, 21, 0, 0, 0, [DateTimeKind]::Utc); Asked = $null }
+        $result = { param($Installed) [pscustomobject]@{ Installed = $Installed; Failed = 0; ErrorCode = @() } }
+        (Get-RingDecision -Entry $entry -Config $loose -Now $entry.Since.AddDays(3) -Result (& $result 0)).Action | Should -Be 'Wait'
+        (Get-RingDecision -Entry $entry -Config $loose -Now $entry.Since.AddDays(3) -Result (& $result 1)).Action | Should -Be 'Promote'
+    }
 }

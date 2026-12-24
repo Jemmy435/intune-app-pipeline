@@ -30,7 +30,7 @@ Describe 'The approved apps in this repository' {
         $env:PILOT_GROUP_ID = [guid]::NewGuid()
         $env:EVERYONE_GROUP_ID = 'allDevices'
         $config = Get-PipelineConfig -Path (Join-Path -Path $PSScriptRoot -ChildPath '../config.json')
-        $config.pilot.days -ge 1 -and $config.pilot.minInstalls -ge 1 -and $config.pilot.stopAtFailures -ge 1 | Should -BeTrue
+        $config.pilot.days -ge 1 -and $config.pilot.minInstalls -ge 1 -and $config.pilot.minInstallsMac -ge 1 -and $config.pilot.stopAtFailures -ge 1 | Should -BeTrue
         $config.pilot.askAfterDays -gt $config.pilot.days | Should -BeTrue
         foreach ($day in $config.promoteOn) { [Enum]::GetNames([DayOfWeek]) -ccontains $day | Should -BeTrue }
         [TimeZoneInfo]::FindSystemTimeZoneById($config.timeZone) | Should -Not -BeNullOrEmpty
@@ -55,11 +55,39 @@ Describe 'A mistake in an app file' {
         @{ What = 'a download from somewhere else'; Change = { $app.installer.url = 'https://github.com/someone/7zip/releases/download/7z.exe' }; Message = '*doesn''t start with installer.from*' }
         @{ What = 'an origin that covers all of GitHub'; Change = { $app.installer.from = 'https://github.com/ip7z' }; Message = '*needs the owner, the repository*' }
         @{ What = 'a broken name pattern'; Change = { $app.installed.name = '7-Zip (' }; Message = '*isn''t a valid regular expression*' }
+        @{ What = 'no platform'; Change = { $app.Remove('platform') }; Message = '*doesn''t fit app.schema.json*' }
+        @{ What = 'a Mac package for Windows'; Change = { $app.installer.type = 'pkg' }; Message = '*doesn''t fit app.schema.json*' }
+        @{ What = 'no name in Windows'' list'; Change = { $app.installed.Remove('name') }; Message = '*doesn''t fit app.schema.json*' }
+        @{ What = 'no silent switches'; Change = { $app.installer.Remove('arguments') }; Message = '*doesn''t fit app.schema.json*' }
     ) {
         param($Change, $Message)
         . $Change
         $app | ConvertTo-Json -Depth 5 | Set-Content -Path "$folder/7zip.json"
         { Get-AppDefinition -Path $folder } | Should -Throw -ExpectedMessage $Message
+    }
+
+    It 'is refused for a Mac: <What>' -TestCases @(
+        @{ What = 'winget instead of Homebrew'; Change = { $mac.Remove('homebrew'); $mac.winget = 'GitHub.cli' } }
+        @{ What = 'a wrong place at Homebrew'; Change = { $mac.homebrew = 'gh' } }
+        @{ What = 'no ID'; Change = { $mac.installed.Remove('id') } }
+        @{ What = 'another type than a package'; Change = { $mac.installer.type = 'exe' } }
+        @{ What = 'switches, which a package doesn''t have'; Change = { $mac.installer.arguments = '/S' } }
+        @{ What = 'closing the app, which only works on Windows'; Change = { $mac.whenRunning = 'close' } }
+        @{ What = 'an address that the search can''t follow'; Change = { $mac.installer.url = 'https://github.com/cli/cli/releases/download/latest/gh.pkg' }; Message = '*installer.url has to contain the version*' }
+    ) {
+        param($Change, $Message = '*doesn''t fit app.schema.json*')
+        $mac = Get-Content -Path "$apps/github-cli-mac.json" -Raw | ConvertFrom-Json -AsHashtable
+        $mac | ConvertTo-Json -Depth 5 | Set-Content -Path "$folder/gh.json"
+        (Get-AppDefinition -Path $folder).platform | Should -Be 'mac'
+        . $Change
+        $mac | ConvertTo-Json -Depth 5 | Set-Content -Path "$folder/gh.json"
+        { Get-AppDefinition -Path $folder } | Should -Throw -ExpectedMessage $Message
+    }
+
+    It 'is refused: two apps with the same name, because Company Portal shows only one of them' {
+        $app | ConvertTo-Json -Depth 5 | Set-Content -Path "$folder/7zip.json"
+        $app | ConvertTo-Json -Depth 5 | Set-Content -Path "$folder/7zip-old.json"
+        { Get-AppDefinition -Path $folder } | Should -Throw -ExpectedMessage 'apps/7zip.json and apps/7zip-old.json have the same name.*'
     }
 
     It 'is refused: a file name that would not work as a branch name' {

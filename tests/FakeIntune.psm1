@@ -1,6 +1,6 @@
 # An Intune that lives in memory and answers the pipeline's HTTP calls, so weeks of rollouts can be tested without a tenant.
-# It is strict where the real one is: every request body has to fit Microsoft's Graph schema (fixtures/graph-schema.json), and
-# every uploaded package is opened with the keys that came with it.
+# It is strict where the real one is: every request body has to fit Microsoft's Graph schema (fixtures/graph-schema.json), every
+# uploaded package is opened with the keys that came with it, and Mac packages only exist in the beta version of Graph.
 
 $script:Schema = Get-Content -Path (Join-Path -Path $PSScriptRoot -ChildPath 'fixtures/graph-schema.json') -Raw | ConvertFrom-Json -AsHashtable
 $script:PilotGroup = '11111111-1111-4111-8111-111111111111'
@@ -14,6 +14,7 @@ function New-TestApp {
     $hash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData((Get-TestInstaller -Name $Name -Version $Version)))
     [pscustomobject]@{
         Key         = $Key
+        platform    = 'windows'
         name        = $Name
         publisher   = "The makers of $Name"
         owner       = 'IT'
@@ -33,6 +34,91 @@ function New-TestApp {
 function Get-TestInstaller {
     param([string]$Name, [string]$Version)
     , [System.Text.Encoding]::UTF8.GetBytes("$Name $Version")
+}
+
+function New-TestMacApp {
+    # The same for a Mac. Its installer is a real package with the ID example.<key>.
+    param([string]$Key = 'gh-mac', [string]$Name = 'GitHub CLI for Mac', [string]$Version = '2.108.0', [string[]]$Process = @())
+
+    [pscustomobject]@{
+        Key          = $Key
+        platform     = 'mac'
+        name         = $Name
+        publisher    = "The makers of $Name"
+        owner        = 'IT'
+        description  = "Everything $Name does."
+        homebrew     = "formula/$Key"
+        version      = $Version
+        installer    = [pscustomobject]@{
+            type = 'pkg'; from = "https://vendor.example/$Key/"; url = "https://vendor.example/$Key/$Version/example.$Key.pkg"
+            sha256 = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData((New-TestMacPackage -Id "example.$Key" -Version $Version))); signedBy = $null
+        }
+        installed    = [pscustomobject]@{ id = "example.$Key"; version = $Version }
+        processes    = $Process
+        releaseNotes = "https://vendor.example/$Key/notes/$Version"
+    }
+}
+
+function New-TestMacPackage {
+    # The smallest .pkg that says who it is: a xar archive with one PackageInfo, and a certificate if someone signed it.
+    param([string]$Id, [string]$Version, [string]$App = '', [string]$SignedBy = '')
+
+    $deflate = {
+        param([string]$Text)
+        $stream = [System.IO.MemoryStream]::new()
+        $zlib = [System.IO.Compression.ZLibStream]::new($stream, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+        $zlib.Write([System.Text.Encoding]::UTF8.GetBytes($Text))
+        $zlib.Dispose()
+        , $stream.ToArray()
+    }
+    $highFirst = { param([byte[]]$Bytes) [Array]::Reverse($Bytes); , $Bytes }
+
+    $info = & $deflate "<pkg-info identifier=`"$Id`" version=`"$Version`">$App</pkg-info>"
+    $signature = ''
+    if ($SignedBy) {
+        $key = [System.Security.Cryptography.RSA]::Create(2048)
+        $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new("CN=`"Developer ID Installer: $SignedBy`"", $key, 'SHA256', [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        $certificate = $request.CreateSelfSigned([DateTimeOffset]::Now, [DateTimeOffset]::Now.AddDays(1)).Export('Cert')
+        $signature = "<signature style=`"RSA`"><KeyInfo xmlns=`"http://www.w3.org/2000/09/xmldsig#`"><X509Data><X509Certificate>`n$([Convert]::ToBase64String($certificate, 'InsertLineBreaks'))`n</X509Certificate></X509Data></KeyInfo></signature>"
+    }
+    $contents = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<xar><toc>$signature
+ <file id="1"><name>Distribution</name><data><length>9</length><offset>0</offset><encoding style="application/octet-stream"/></data></file>
+ <file id="2"><name>app.pkg</name><file id="3"><name>PackageInfo</name>
+  <data><length>$($info.Length)</length><offset>9</offset><encoding style="application/x-gzip"/></data></file></file>
+</toc></xar>
+"@
+    $table = & $deflate $contents
+    $package = [System.IO.MemoryStream]::new()
+    foreach ($part in @(
+            , [System.Text.Encoding]::ASCII.GetBytes('xar!')
+            , (& $highFirst ([BitConverter]::GetBytes([uint16]28)))
+            , (& $highFirst ([BitConverter]::GetBytes([uint16]1)))
+            , (& $highFirst ([BitConverter]::GetBytes([uint64]$table.Length)))
+            , (& $highFirst ([BitConverter]::GetBytes([uint64][System.Text.Encoding]::UTF8.GetByteCount($contents))))
+            , [byte[]]::new(4)
+            , $table
+            , [System.Text.Encoding]::ASCII.GetBytes('<script/>')
+            , $info
+        )) {
+        $package.Write($part)
+    }
+    , $package.ToArray()
+}
+
+function Read-TestMacPackage {
+    # What the pipeline's reader sees in a package that's in memory.
+    param([byte[]]$Bytes)
+
+    $file = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "$([guid]::NewGuid().ToString('N')).pkg"
+    try {
+        [System.IO.File]::WriteAllBytes($file, $Bytes)
+        Read-MacPackage -Path $file
+    }
+    finally {
+        Remove-Item -Path $file -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function New-TestConfig {
@@ -96,7 +182,7 @@ function Get-SchemaProblem {
 
 function Open-TestPackage {
     # Opens an encrypted package with its keys, as Intune does, and returns the files in it. Written apart from the pipeline's code.
-    param([byte[]]$Bytes, [System.Collections.IDictionary]$Key)
+    param([byte[]]$Bytes, [System.Collections.IDictionary]$Key, [switch]$ForMac)
 
     $macInFile, $iv = $Bytes[0..31], $Bytes[32..47]
     $body = [byte[]]::new($Bytes.Length - 48)
@@ -112,6 +198,10 @@ function Open-TestPackage {
     if ($Key.profileIdentifier -ne 'ProfileVersion1' -or $Key.fileDigestAlgorithm -ne 'SHA256') { throw 'The profile is unknown.' }
 
     $files = @{ '(size)' = $plain.Length }
+    if ($ForMac) {
+        $files['installer.pkg'] = $plain
+        return $files
+    }
     $zip = [System.IO.Compression.ZipArchive]::new([System.IO.MemoryStream]::new($plain))
     foreach ($entry in $zip.Entries) {
         $copy = [System.IO.MemoryStream]::new()
@@ -143,6 +233,7 @@ function New-FakeIntune {
         Problems        = [System.Collections.Generic.List[string]]::new()
         Faults          = [System.Collections.Generic.List[hashtable]]::new()
         Pulls           = @{}
+        Homebrew        = @{}
         MinutesPerBlock = 0
         IsCut           = $false
         Count           = 0
@@ -178,15 +269,24 @@ function Save-FakeInstaller {
     if ($Fake.IsCut) { throw 'The job was cut off.' }
     $Fake.Downloads.Add($Uri)
     $bytes = $Fake.Installers[$Uri]
-    if (-not $bytes -and $Uri -match '^https://vendor\.example/[^/]+/([^/]+)/(.+)\.exe$') {
-        $bytes = Get-TestInstaller -Name ([uri]::UnescapeDataString($Matches[2])) -Version $Matches[1]
+    if (-not $bytes -and $Uri -match '^https://vendor\.example/[^/]+/([^/]+)/(.+)\.(exe|pkg)$') {
+        $bytes = if ($Matches[3] -eq 'pkg') { New-TestMacPackage -Id $Matches[2] -Version $Matches[1] } else { Get-TestInstaller -Name ([uri]::UnescapeDataString($Matches[2])) -Version $Matches[1] }
     }
+    if (-not $bytes) { throw 'Response status code does not indicate success: 404 (Not Found).' }
     [System.IO.File]::WriteAllBytes($Path, $bytes)
+}
+
+function Add-FakeHomebrewVersion {
+    # A commit in Homebrew's history. The newest one comes first, as on GitHub.
+    param($Fake, [string]$File = 'homebrew-core/Formula/g/gh-mac.rb', [string]$Title, [string]$Date)
+
+    $commit = @{ commit = @{ message = $Title; committer = @{ name = 'BrewTestBot'; date = $Date } } }
+    $Fake.Homebrew[$File] = @($commit) + @($Fake.Homebrew[$File] | Where-Object { $_ })
 }
 
 function New-Answer {
     param([int]$Status, $Body = $null, [hashtable]$Headers = @{})
-    if ($Body -is [System.Collections.IDictionary]) { $Body = $Body | ConvertTo-Json -Depth 20 | ConvertFrom-Json -Depth 20 }
+    if ($Body -is [System.Collections.IDictionary] -or $Body -is [array]) { $Body = ConvertTo-Json -InputObject $Body -Depth 20 | ConvertFrom-Json -Depth 20 }
     [pscustomobject]@{ StatusCode = $Status; Headers = $Headers; Body = $Body }
 }
 
@@ -199,8 +299,9 @@ function Invoke-FakeIntune {
     param($Fake, [hashtable]$Request)
 
     if ($Fake.IsCut) { throw 'The job was cut off.' }
-    $call = '{0} {1}' -f $Request.Method.ToUpperInvariant(), ($Request.Uri -replace '^https://graph\.microsoft\.com/v1\.0')
-    $Fake.Requests.Add($call)
+    $isBeta = $Request.Uri -match '^https://graph\.microsoft\.com/beta/'
+    $call = '{0} {1}' -f $Request.Method.ToUpperInvariant(), ($Request.Uri -replace '^https://graph\.microsoft\.com/(v1\.0|beta)')
+    $Fake.Requests.Add("$call$(if ($isBeta) { ' (beta)' })")
     foreach ($fault in $Fake.Faults | Where-Object { $_.Times -gt 0 -and $call -match $_.On }) {
         $fault.Times--
         if ($fault.Cut) {
@@ -236,6 +337,11 @@ function Invoke-FakeIntune {
             }
             return New-Answer 200 @{ data = @{ repository = $(if ("$($question.variables.owner)/$($question.variables.name)" -eq 'contoso/apps') { $commits }) } }
         }
+        # GitHub: the history of one file at Homebrew
+        '^GET https://api\.github\.com/repos/Homebrew/([\w-]+)/commits\?per_page=50&path=(.+)$' {
+            if ($env:GH_TOKEN -and $Request.Headers.Authorization -cne "Bearer $env:GH_TOKEN") { return New-Answer 401 }
+            return New-Answer 200 @($Fake.Homebrew["$($Matches[1])/$([uri]::UnescapeDataString($Matches[2]))"] | Where-Object { $_ } | Select-Object -First 50)
+        }
         # Teams
         '^POST https://teams\.example/' {
             $Fake.Cards.Add(($Request.Body | ConvertFrom-Json -Depth 20))
@@ -267,14 +373,14 @@ function Invoke-FakeIntune {
             $token = $Request.Headers.Authorization -replace '^Bearer '
             if (-not $Fake.Tokens[$token] -or $Fake.Tokens[$token] -lt $Fake.Now) { return New-Refusal 401 'The token has expired.' }
             $body = if ($Request.Body) { [System.Text.Encoding]::UTF8.GetString($Request.Body) | ConvertFrom-Json -Depth 20 -AsHashtable -NoEnumerate }
-            return Invoke-FakeGraph -Fake $Fake -Call $call -Body $body
+            return Invoke-FakeGraph -Fake $Fake -Call $call -Body $body -IsBeta $isBeta
         }
     }
     throw "The fake doesn't know this call: $call"
 }
 
 function Invoke-FakeGraph {
-    param($Fake, [string]$Call, $Body)
+    param($Fake, [string]$Call, $Body, [bool]$IsBeta)
 
     $check = {
         param($Value, $Type, $At)
@@ -286,23 +392,30 @@ function Invoke-FakeGraph {
         foreach ($key in $Allowed.Keys) { & $check $Body[$key] $Allowed[$key] $key }
     }
     foreach ($item in $Fake.Apps.Values | Where-Object { $_.State -eq 'processing' -and $_.ReadyAt -le $Fake.Now }) { $item.State = 'published' }
+    $app = $null
     if ($Call -match '^\S+ /deviceAppManagement/mobileApps/([^/?]+)') {
         $app = $Fake.Apps[$Matches[1]]
         if (-not $app) { return New-Refusal 404 'The app does not exist.' }
     }
+    # Mac packages only exist in beta. For Windows, the pipeline has no reason to use it.
+    $type = if ($app) { $app.Body['@odata.type'] } elseif ($Body) { $Body['@odata.type'] } elseif ($Call -match "isof\('([^']+)'\)") { "#$($Matches[1])" }
+    $onMac = $type -eq '#microsoft.graph.macOSPkgApp'
+    if ($onMac -and -not $IsBeta) { return New-Refusal 400 'Resource not found for the segment macOSPkgApp.' }
+    if ($IsBeta -and -not $onMac) { $Fake.Problems.Add("$Call uses beta without need") }
 
     switch -Regex ($Call) {
-        '^GET /deviceAppManagement/mobileApps\?\$filter=isof\(''microsoft\.graph\.win32LobApp''\)(?:&\$skiptoken=(\d+))?$' {
+        '^GET (/deviceAppManagement/mobileApps\?\$filter=isof\(''microsoft\.graph\.(?:win32LobApp|macOSPkgApp)''\))(?:&\$skiptoken=(\d+))?$' {
             # Two at a time, to make the pipeline follow the pages.
-            $skip = [int]$Matches[1]
-            $page = @{ value = @($Fake.Apps.Values | Select-Object -Skip $skip -First 2 | ForEach-Object {
+            $list, $skip = $Matches[1], [int]$Matches[2]
+            $found = @($Fake.Apps.Values | Where-Object { $_.Body['@odata.type'] -eq $type })
+            $page = @{ value = @($found | Select-Object -Skip $skip -First 2 | ForEach-Object {
                         $item = @{ id = $_.Id; publishingState = $_.State }
                         foreach ($key in $_.Body.Keys) { $item[$key] = $_.Body[$key] }
                         $item
                     })
             }
-            if ($Fake.Apps.Count -gt $skip + 2) {
-                $page['@odata.nextLink'] = "https://graph.microsoft.com/v1.0/deviceAppManagement/mobileApps?`$filter=isof('microsoft.graph.win32LobApp')&`$skiptoken=$($skip + 2)"
+            if ($found.Count -gt $skip + 2) {
+                $page['@odata.nextLink'] = "https://graph.microsoft.com/$(if ($IsBeta) { 'beta' } else { 'v1.0' })$list&`$skiptoken=$($skip + 2)"
             }
             return New-Answer 200 $page
         }
@@ -330,6 +443,14 @@ function Invoke-FakeGraph {
                 $app.ReadyAt = $Fake.Now.AddMinutes(1)
             }
             foreach ($key in $Body.Keys) { $app.Body[$key] = $Body[$key] }
+            if ($onMac -and $Body.committedContentVersion) {
+                # Intune looks for this ID and version on the Mac. If they aren't in the package, it never sees the app as installed.
+                $parts = (Read-TestMacPackage -Bytes $app.Content['installer.pkg']).Parts | ForEach-Object { "$($_.Id) $($_.Version)" }
+                if ($app.Body.includedApps.bundleId -notcontains $app.Body.primaryBundleId) { $Fake.Problems.Add('The first ID has to be one of the included apps') }
+                foreach ($item in @(@{ bundleId = $app.Body.primaryBundleId; bundleVersion = $app.Body.primaryBundleVersion }) + $app.Body.includedApps) {
+                    if ($parts -notcontains "$($item.bundleId) $($item.bundleVersion)") { $Fake.Problems.Add("$($item.bundleId) $($item.bundleVersion) isn't in the package") }
+                }
+            }
             return New-Answer 200 @{ id = $app.Id }
         }
         '^DELETE /deviceAppManagement/mobileApps/[^/]+$' {
@@ -339,10 +460,15 @@ function Invoke-FakeGraph {
         '^POST /deviceAppManagement/mobileApps/[^/]+/assign$' {
             & $fields $script:Schema.actions.assign
             if ($app.State -ne 'published') { return New-Refusal 400 'The app is not published yet.' }
+            foreach ($item in $Body.mobileAppAssignments) {
+                if ($item.intent -eq 'available' -and $item.target['@odata.type'] -match 'allDevices') { return New-Refusal 400 'Available is for people, not for devices.' }
+                if ($onMac -and $item.settings) { return New-Refusal 400 'These settings are for Windows.' }
+            }
             $app.Assignments = @($Body.mobileAppAssignments)
             return New-Answer 200
         }
-        '^POST /deviceAppManagement/mobileApps/[^/]+/microsoft\.graph\.win32LobApp/contentVersions$' {
+        '^POST /deviceAppManagement/mobileApps/[^/]+/(microsoft\.graph\.\w+)/contentVersions$' {
+            if ("#$($Matches[1])" -cne $type) { return New-Refusal 400 'The app has another type.' }
             if ($Body.Count) { $Fake.Problems.Add('A content version has no fields.') }
             $app.Versions++
             return New-Answer 201 @{ id = "$($app.Versions)" }
@@ -382,7 +508,7 @@ function Invoke-FakeGraph {
             & $fields $script:Schema.actions.commit
             $file.State = 'commitFilePending'
             try {
-                $file.Opened = Open-TestPackage -Bytes $file.Content -Key $Body.fileEncryptionInfo
+                $file.Opened = Open-TestPackage -Bytes $file.Content -Key $Body.fileEncryptionInfo -ForMac:$onMac
                 if ($file.Body.size -ne $file.Opened['(size)'] -or $file.Body.sizeEncrypted -ne $file.Content.Length) { throw 'The announced sizes are wrong.' }
             }
             catch {
@@ -445,11 +571,11 @@ function Add-FakeApp {
 
 function Set-FakeResult {
     # What the laptops report for one entry, by its display name.
-    param($Fake, [string]$Name, [int]$Installed = 0, [int]$Failed = 0, [int]$Busy = 0, [int]$Pending = 0, [int]$NotApplicable = 0, [long]$ErrorCode = -2147023293)
+    param($Fake, [string]$Name, [int]$Installed = 0, [int]$Failed = 0, [int]$Busy = 0, [int]$Pending = 0, [int]$NotApplicable = 0, [long]$ErrorCode = -2147023293, [long]$BusyCode = -2147023278)
 
     $number = 0
     $Fake.Results[$Name] = @(
-        foreach ($group in @($Installed, 1, 0), @($Failed, 2, $ErrorCode), @($Busy, 2, -2147023278), @($Pending, 5, 0), @($NotApplicable, -1, 0)) {
+        foreach ($group in @($Installed, 1, 0), @($Failed, 2, $ErrorCode), @($Busy, 2, $BusyCode), @($Pending, 5, 0), @($NotApplicable, -1, 0)) {
             for ($i = 0; $i -lt $group[0]; $i++) {
                 # Intune lists a laptop once for the system, and once more for a person who uses it.
                 $number++
@@ -469,7 +595,9 @@ function Get-FakeState {
     param($Fake)
 
     foreach ($app in $Fake.Apps.Values | Sort-Object -Property { $_.Body.displayName }, Id) {
-        $content = if ($app.Content) { [System.Text.Encoding]::UTF8.GetString($app.Content['installer.exe']) } else { 'nothing' }
+        $content = if (-not $app.Content) { 'nothing' }
+        elseif ($app.Content['installer.pkg']) { (Read-TestMacPackage -Bytes $app.Content['installer.pkg']).Parts | Select-Object -First 1 | ForEach-Object { "$($_.Id) $($_.Version)" } }
+        else { [System.Text.Encoding]::UTF8.GetString($app.Content['installer.exe']) }
         $who = foreach ($assignment in $app.Assignments) {
             $target = switch ($assignment.target['@odata.type']) {
                 '#microsoft.graph.allDevicesAssignmentTarget' { 'all devices' }

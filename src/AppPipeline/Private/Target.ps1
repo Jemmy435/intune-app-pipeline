@@ -35,22 +35,24 @@ function Get-WantedAssignment {
     [OutputType([string[]])]
     param(
         [Parameter(Mandatory)]
-        [string]$Kind,
-
-        [Parameter(Mandatory)]
-        [string]$Ring,
+        [object]$Entry,
 
         [Parameter(Mandatory)]
         [object]$Target
     )
 
-    if ($Kind -eq 'install') {
+    if ($Entry.Kind -eq 'install') {
         # Company Portal is about people, so "all devices" isn't possible there.
         return @("available>$(if ($Target.Everyone -eq 'allDevices') { 'allUsers' } else { $Target.Everyone })")
     }
-    switch ($Ring) {
+    switch ($Entry.Ring) {
         'pilot' { return @("required>$($Target.Pilot)") }
         'everyone' {
+            if ($Entry.Platform -eq 'mac') {
+                # On a Mac, "required" would also install the app for people who never wanted it. The others get the new version
+                # from the entry in Company Portal: Intune updates every Mac that has the app from there.
+                return @("required>$($Target.Pilot)")
+            }
             if ($Target.Everyone -like 'group:*' -and $Target.Everyone -ne $Target.Pilot) {
                 return @("required>$($Target.Pilot)", "required>$($Target.Everyone)")
             }
@@ -65,7 +67,10 @@ function ConvertTo-GraphAssignment {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$Text
+        [string]$Text,
+
+        [Parameter(Mandatory)]
+        [string]$Platform
     )
 
     $intent, $who = $Text -split '>', 2
@@ -78,10 +83,12 @@ function ConvertTo-GraphAssignment {
         '@odata.type' = '#microsoft.graph.mobileAppAssignment'
         intent        = $intent
         target        = $target
-        settings      = [ordered]@{
-            '@odata.type'                = '#microsoft.graph.win32LobAppAssignmentSettings'
-            notifications                = if ($intent -eq 'required') { 'showReboot' } else { 'showAll' }
-            deliveryOptimizationPriority = 'notConfigured'
+        settings      = if ($Platform -eq 'windows') {
+            [ordered]@{
+                '@odata.type'                = '#microsoft.graph.win32LobAppAssignmentSettings'
+                notifications                = if ($intent -eq 'required') { 'showReboot' } else { 'showAll' }
+                deliveryOptimizationPriority = 'notConfigured'
+            }
         }
     }
 }

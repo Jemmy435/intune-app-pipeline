@@ -38,19 +38,31 @@ function Invoke-Deployment {
 
     $steps = [System.Collections.Generic.List[object]]::new()
     $problems = [System.Collections.Generic.List[string]]::new()
-    $all = @(Get-ManagedApp)
+    $all = [System.Collections.Generic.List[object]]::new()
     $null = New-Item -Path $WorkFolder -ItemType Directory -Force
+
+    # Macs use another version of Microsoft's interface. If one of the two has a problem, the other platform goes on.
+    foreach ($platform in $App.platform | Sort-Object -Descending -Unique) {
+        try {
+            $all.AddRange(@(Get-ManagedApp -Platform $platform))
+        }
+        catch {
+            $problems.Add("$(if ($platform -eq 'mac') { 'Macs' } else { 'Windows' }): $($_.Exception.Message)")
+            $App = @($App | Where-Object platform -ne $platform)
+        }
+    }
 
     foreach ($item in $App) {
         try {
             if ($Refused[$item.Key]) {
                 throw ($Refused[$item.Key] -join ' ')
             }
-            $entries = @($all | Where-Object App -eq $item.Key)
+            $entries = @($all | Where-Object { $_.App -eq $item.Key -and $_.Platform -eq $item.platform })
             $now = & $script:Transport.Now
             $results = @{}
             foreach ($entry in $entries | Where-Object { $_.Kind -eq 'update' -and $_.Published -and $_.Version -eq $item.version }) {
-                $isWatched = $entry.Ring -eq 'everyone' -and ($now - $entry.Since).TotalDays -le $Config.everyone.watchDays
+                # On Macs only the pilot has this entry, so there is nothing more to see once it has reached everyone.
+                $isWatched = $entry.Ring -eq 'everyone' -and $entry.Platform -eq 'windows' -and ($now - $entry.Since).TotalDays -le $Config.everyone.watchDays
                 if ($entry.Ring -eq 'pilot' -or $isWatched) {
                     $results[$entry.Id] = Get-InstallResult -Id $entry.Id
                 }
@@ -73,11 +85,12 @@ function Invoke-Deployment {
             $problems.Add("$($item.name): $($_.Exception.Message)")
         }
         finally {
-            Remove-Item -Path (Join-Path -Path $WorkFolder -ChildPath "$($item.Key).intunewin") -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path (Join-Path -Path $WorkFolder -ChildPath "$($item.Key).encrypted") -Force -ErrorAction SilentlyContinue
         }
     }
 
-    foreach ($group in $all | Where-Object { $App.Key -notcontains $_.App } | Group-Object -Property App) {
+    $known = $App | ForEach-Object { "$($_.platform) $($_.Key)" }
+    foreach ($group in $all | Where-Object { $known -notcontains "$($_.Platform) $($_.App)" } | Group-Object -Property App) {
         $steps.Add([pscustomobject]@{
                 App = $group.Name; Title = $group.Name; Action = 'Orphan'; Entry = $null
                 Reason = "still in Intune ($(Format-Count $group.Count 'entry' 'entries')), but no longer in Git. Remove it there by hand"
@@ -103,7 +116,7 @@ function Send-TeamsCard {
     )
 
     $texts = @{
-        StartPilot    = 'is going to the pilot laptops.'
+        StartPilot    = 'is going to the pilot.'
         Promote       = 'is going to everyone'
         Stop          = 'was stopped'
         Ask           = 'is waiting for you'

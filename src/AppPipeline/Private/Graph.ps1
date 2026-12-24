@@ -1,3 +1,21 @@
+# What Microsoft Graph calls an app on each platform, and where it keeps them. Packages for Macs only exist in its beta version.
+$script:GraphApp = @{
+    windows = @{ Type = 'microsoft.graph.win32LobApp'; Path = '/deviceAppManagement/mobileApps' }
+    mac     = @{ Type = 'microsoft.graph.macOSPkgApp'; Path = 'https://graph.microsoft.com/beta/deviceAppManagement/mobileApps' }
+}
+
+function Get-EntryPath {
+    # The address of one of the pipeline's entries in Intune.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [object]$Entry
+    )
+
+    "$($script:GraphApp[$Entry.Platform].Path)/$($Entry.Id)"
+}
+
 function Get-GraphToken {
     <#
     .SYNOPSIS
@@ -39,7 +57,7 @@ function Get-GraphToken {
 function Invoke-Graph {
     <#
     .SYNOPSIS
-    Calls Microsoft Graph v1.0 and returns the body of the answer.
+    Calls Microsoft Graph and returns the body of the answer. A path without a host goes to v1.0, the stable version.
     #>
     [CmdletBinding()]
     param(

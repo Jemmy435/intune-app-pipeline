@@ -4,14 +4,16 @@
   "description": "One file per app. The daily job updates version, installer.url, installer.sha256, installed.version and releaseNotes. People decide the rest.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["name", "publisher", "owner", "description", "winget", "version", "installer", "installed"],
+  "required": ["platform", "name", "publisher", "owner", "description", "version", "installer", "installed"],
   "properties": {
     "$schema": { "type": "string" },
-    "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "What people see in Company Portal." },
+    "platform": { "enum": ["windows", "mac"] },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "What people see in Company Portal. Every app needs a name of its own, also across platforms." },
     "publisher": { "type": "string", "minLength": 1 },
     "owner": { "type": "string", "minLength": 1, "description": "Who answers for this app in your company." },
     "description": { "type": "string", "minLength": 1, "maxLength": 500 },
-    "winget": { "type": "string", "pattern": "^[^.\\s/\\\\]+(\\.[^.\\s/\\\\]+)+$", "description": "The package ID on winget, for example 7zip.7zip." },
+    "winget": { "type": "string", "pattern": "^[^.\\s/\\\\]+(\\.[^.\\s/\\\\]+)+$", "description": "Windows: the package ID on winget, for example 7zip.7zip." },
+    "homebrew": { "type": "string", "pattern": "^(formula|cask)/[a-z0-9][a-z0-9._+@-]*$", "description": "Mac: where Homebrew lists it, for example formula/gh or cask/zoom." },
     "version": { "type": "string", "pattern": "^\\d+(\\.\\d+)*$" },
     "releaseNotes": { "type": "string", "pattern": "^https://" },
     "track": { "type": "string", "pattern": "^\\d+(\\.\\d+)*\\.$", "description": "Only take versions that start with this, for example \"26.\" to stay on one major version." },
@@ -19,32 +21,53 @@
     "installer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "from", "url", "sha256", "signedBy", "arguments"],
+      "required": ["type", "from", "url", "sha256", "signedBy"],
       "properties": {
-        "type": { "enum": ["msi", "wix", "exe", "inno", "nullsoft", "burn"], "description": "The installer type, in winget's words." },
+        "type": { "enum": ["msi", "wix", "exe", "inno", "nullsoft", "burn", "pkg"], "description": "The installer type, in winget's words. For a Mac it is always pkg." },
         "from": { "type": "string", "pattern": "^https://[^/]+/.+", "description": "Every download has to start with this address. For GitHub that includes the owner and the repository." },
         "url": { "type": "string", "pattern": "^https://" },
         "sha256": { "type": "string", "pattern": "^[0-9A-F]{64}$" },
-        "signedBy": { "type": ["string", "null"], "minLength": 1, "description": "Who has to have signed the installer. null means you accept that it isn't signed." },
-        "arguments": { "type": "string", "description": "Switches for a silent installation." }
+        "signedBy": { "type": ["string", "null"], "minLength": 1, "description": "Who has to have signed the installer. For a Mac with the team ID, for example Zoom Video Communications, Inc. (BJ4HAAB9B3). null means you accept that it isn't signed." },
+        "arguments": { "type": "string", "description": "Windows: switches for a silent installation." }
       }
     },
     "installed": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "version"],
+      "required": ["version"],
       "properties": {
-        "name": { "type": "string", "minLength": 3, "description": "Regular expression for the name in Windows' list of installed apps." },
-        "version": { "type": "string", "pattern": "^\\d", "description": "The version Windows shows after the installation." }
+        "name": { "type": "string", "minLength": 3, "description": "Windows: regular expression for the name in Windows' list of installed apps." },
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$", "description": "Mac: the ID of the app or of its package, for example com.github.cli." },
+        "version": { "type": "string", "pattern": "^\\d", "description": "The version that the computer shows after the installation." }
       }
     },
     "uninstall": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "arguments": { "type": "string", "description": "Switches for a silent uninstall. Not needed for MSI." } }
+      "properties": { "arguments": { "type": "string", "description": "Windows: switches for a silent uninstall. Not needed for MSI." } }
     },
     "processes": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The app's programs. If one is open, the update waits." },
-    "whenRunning": { "enum": ["wait", "close"], "description": "What to do when the app is open. Default: wait." },
-    "inUseCodes": { "type": "array", "items": { "type": "integer" }, "description": "Exit codes with which this installer says that the app is open." }
+    "whenRunning": { "enum": ["wait", "close"], "description": "Windows: what to do when the app is open. Default: wait." },
+    "inUseCodes": { "type": "array", "items": { "type": "integer" }, "description": "Windows: exit codes with which this installer says that the app is open." }
+  },
+  "if": { "properties": { "platform": { "const": "mac" } } },
+  "then": {
+    "required": ["homebrew"],
+    "properties": {
+      "installer": { "properties": { "type": { "const": "pkg" }, "arguments": false } },
+      "installed": { "required": ["id"], "properties": { "name": false } },
+      "winget": false,
+      "uninstall": false,
+      "whenRunning": false,
+      "inUseCodes": false
+    }
+  },
+  "else": {
+    "required": ["winget"],
+    "properties": {
+      "installer": { "required": ["arguments"], "properties": { "type": { "not": { "const": "pkg" } } } },
+      "installed": { "required": ["name"], "properties": { "id": false } },
+      "homebrew": false
+    }
   }
 }

@@ -82,6 +82,14 @@ Describe 'Find-Updates.ps1' {
         git -C "$work/origin.git" log -1 --format='%an' update/7zip | Should -Be 'github-actions[bot]'
     }
 
+    It 'opens nothing in a dry run, but says what it found' {
+        $result = & $run -Argument '-DryRun'
+        $result.Code | Should -Be 0
+        $result.Output | Should -Match '\| 7-Zip \| 26\.05 \| 26\.06 is available \|'
+        $result.Calls.Trim() | Should -BeNullOrEmpty
+        git -C "$work/origin.git" branch --format '%(refname:short)' | Should -Be 'main'
+    }
+
     It 'does nothing while that pull request is waiting' {
         Set-Content -Path "$work/prs.json" -Value '[{"number":7,"state":"OPEN","title":"7-Zip 26.05 to 26.06"}]'
         $result = & $run
@@ -123,20 +131,26 @@ Describe 'Find-Updates.ps1' {
 
 Describe 'Select-TestApp.ps1' {
     It 'picks the changed apps only: <Changed>' -TestCases @(
-        @{ Changed = 'README.md'; Expected = '[]' }
-        @{ Changed = 'apps/7zip.json'; Expected = '["7zip"]' }
-        @{ Changed = 'apps/7zip.json apps/git.json docs/setup.md'; Expected = '["7zip","git"]' }
-        @{ Changed = 'apps/app.schema.json'; Expected = '[]' }
+        @{ Changed = 'README.md'; Windows = '[]'; Mac = '[]' }
+        @{ Changed = 'apps/7zip.json'; Windows = '["7zip"]'; Mac = '[]' }
+        @{ Changed = 'apps/7zip.json apps/git.json apps/github-cli-mac.json docs/setup.md'; Windows = '["7zip","git"]'; Mac = '["github-cli-mac"]' }
+        @{ Changed = 'apps/app.schema.json'; Windows = '[]'; Mac = '[]' }
     ) {
-        param($Changed, $Expected)
-        & "$root/scripts/Select-TestApp.ps1" -ChangedFile ($Changed -split ' ') | Should -Be $Expected
+        param($Changed, $Windows, $Mac)
+        & "$root/scripts/Select-TestApp.ps1" -Platform windows -ChangedFile ($Changed -split ' ') | Should -Be $Windows
+        & "$root/scripts/Select-TestApp.ps1" -Platform mac -ChangedFile ($Changed -split ' ') | Should -Be $Mac
     }
 
-    It 'picks every app when what runs on the laptops has changed' {
-        $all = & "$root/scripts/Select-TestApp.ps1" -All
-        @($all | ConvertFrom-Json).Count | Should -Be @(Get-AppDefinition -Path "$root/apps").Count
-        & "$root/scripts/Select-TestApp.ps1" -ChangedFile 'src/device/App.ps1' | Should -Be $all
-        & "$root/scripts/Select-TestApp.ps1" | Should -Be '[]'
+    It 'picks every app of the platform when what runs there has changed: <Platform>' -TestCases @(
+        @{ Platform = 'windows'; File = 'src/device/App.ps1'; Other = 'src/AppPipeline/Public/MacPackage.ps1' }
+        @{ Platform = 'mac'; File = 'src/AppPipeline/Public/MacPackage.ps1'; Other = 'src/device/App.ps1' }
+    ) {
+        param($Platform, $File, $Other)
+        $all = & "$root/scripts/Select-TestApp.ps1" -Platform $Platform -All
+        $all | ConvertFrom-Json | Should -Be @(Get-AppDefinition -Path "$root/apps" | Where-Object platform -eq $Platform).Key
+        & "$root/scripts/Select-TestApp.ps1" -Platform $Platform -ChangedFile $File | Should -Be $all
+        & "$root/scripts/Select-TestApp.ps1" -Platform $Platform -ChangedFile $Other | Should -Be '[]'
+        & "$root/scripts/Select-TestApp.ps1" -Platform $Platform | Should -Be '[]'
     }
 }
 
@@ -189,7 +203,7 @@ Describe 'Deploy.ps1' {
 
     It 'fails and tells Teams when something went wrong' {
         # These installers aren't the approved files, so every app has to be refused.
-        { & "$root/scripts/Deploy.ps1" } | Should -Throw -ExpectedMessage '*app(s) failed. The others were handled.'
+        { & "$root/scripts/Deploy.ps1" } | Should -Throw -ExpectedMessage '*problem(s). Everything else was handled.'
         $fake.Apps.Count | Should -Be 0
         $fake.Cards | Should -HaveCount 1
         $fake.Cards[0].attachments[0].content.body[1].text | Should -Match "^Failed: .*isn't the approved file"

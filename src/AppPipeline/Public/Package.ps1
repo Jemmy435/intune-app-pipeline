@@ -83,7 +83,7 @@ function Save-Installer {
 function Export-PackageFolder {
     <#
     .SYNOPSIS
-    Puts everything a laptop gets into one folder: the installer and App.ps1.
+    Puts everything a Windows laptop gets into one folder: the installer and App.ps1.
     #>
     [CmdletBinding()]
     param(
@@ -158,7 +158,10 @@ function Protect-PackageContent {
 function Build-AppPackage {
     <#
     .SYNOPSIS
-    Downloads, checks, zips and encrypts one app, ready to upload.
+    Downloads, checks and encrypts one app, ready to upload.
+
+    .DESCRIPTION
+    For Windows, Intune wants a zip with the installer and its script. For a Mac it wants the package as it is.
     #>
     [CmdletBinding()]
     param(
@@ -170,27 +173,33 @@ function Build-AppPackage {
     )
 
     $folder = Join-Path -Path $WorkFolder -ChildPath $App.Key
-    $zip = "$folder.zip"
-    $encrypted = "$folder.intunewin"
-    Remove-Item -Path $folder, $zip, $encrypted -Recurse -Force -ErrorAction SilentlyContinue
+    $plain = "$folder.plain"
+    $encrypted = "$folder.encrypted"
+    Remove-Item -Path $folder, $plain, $encrypted -Recurse -Force -ErrorAction SilentlyContinue
 
-    Export-PackageFolder -App $App -Path $folder
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($folder, $zip)
-    $keys = Protect-PackageContent -Path $zip -Destination $encrypted
+    if ($App.platform -eq 'mac') {
+        Save-Installer -App $App -Path $plain
+    }
+    else {
+        Export-PackageFolder -App $App -Path $folder
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($folder, $plain)
+        Remove-Item -Path $folder -Recurse -Force
+    }
+    $keys = Protect-PackageContent -Path $plain -Destination $encrypted
     $package = [pscustomobject]@{
         Path          = $encrypted
-        Size          = (Get-Item -Path $zip).Length
+        Size          = (Get-Item -Path $plain).Length
         EncryptedSize = (Get-Item -Path $encrypted).Length
         Encryption    = $keys
     }
-    Remove-Item -Path $folder, $zip -Recurse -Force
+    Remove-Item -Path $plain -Force
     $package
 }
 
 function Get-AppBuildId {
     <#
     .SYNOPSIS
-    A short fingerprint of what reaches the laptops. It changes when the installer, a switch or the device script changes.
+    A short fingerprint of what reaches the laptops. It changes when the installer, a switch or a script changes.
 
     .PARAMETER WithPortalText
     Also covers the texts people see in Company Portal.
@@ -204,7 +213,8 @@ function Get-AppBuildId {
         [switch]$WithPortalText
     )
 
-    $parts = @($App.installer.sha256, (ConvertTo-DeviceScript -App $App -Mode Deploy))
+    $script = if ($App.platform -eq 'mac') { ConvertTo-MacScript -App $App } else { ConvertTo-DeviceScript -App $App -Mode Deploy }
+    $parts = @($App.installer.sha256, $script)
     if ($WithPortalText) {
         $parts += $App.name, $App.publisher, $App.owner, $App.description, $App.releaseNotes
     }

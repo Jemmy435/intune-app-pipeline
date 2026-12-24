@@ -2,11 +2,11 @@
 
 [![checks](https://github.com/Jemmy435/intune-app-pipeline/actions/workflows/checks.yml/badge.svg)](https://github.com/Jemmy435/intune-app-pipeline/actions/workflows/checks.yml)
 
-Intune installs Windows apps, but it doesn't keep them up to date. With Microsoft 365 Business Premium, every new version of 7-Zip or Git means the same manual work again: download, package, upload, assign, and hope it installs everywhere. So updates wait, and old versions with known holes stay on the laptops.
+Intune installs apps, but it doesn't keep them up to date. With Microsoft 365 Business Premium, every new version of 7-Zip or Git means the same manual work again: download, package, upload, assign, and hope it installs everywhere. So updates wait, and old versions with known holes stay on the laptops.
 
-This pipeline does that work. Every weekday at 08:00 it looks for new versions of the approved apps, tests each one on a clean Windows machine, and opens a pull request. Merging it is the approval. The update goes to a pilot group first, and after three good days to everyone. The first failure in the pilot stops it. There is no server, no add-on licence and no stored password.
+This pipeline does that work, for Windows laptops and for Macs. Every weekday at 08:00 it looks for new versions of the approved apps, tests each one on a clean machine, and opens a pull request. Merging it is the approval. The update goes to a pilot group first, and after three good days to everyone. The first failure in the pilot stops it. There is no server, no add-on licence and no stored password.
 
-![Architecture: every weekday at 08:00 Singapore time, a GitHub job compares the approved apps with winget and opens a pull request for each newer version. A clean Windows machine installs, updates and removes the app as SYSTEM, and checks its hash and signer. After the merge, the deploy job signs in to Entra ID without a secret and uploads the app to Intune. Intune gives it to the pilot group first and after three good days to everyone. New apps are offered in Company Portal. Teams gets a card when a rollout starts, stops or needs a person.](docs/architecture.drawio.svg)
+![Architecture: every weekday at 08:00 Singapore time, a GitHub job compares the approved apps with winget and Homebrew and opens a pull request for each newer version. A clean Windows machine or a clean Mac installs and updates the app, and checks its hash and signer. After the merge, the deploy job signs in to Entra ID without a secret and uploads the app to Intune. Intune gives it to the pilot group first and after three good days to everyone. New apps are offered in Company Portal. Teams gets a card when a rollout starts, stops or needs a person.](docs/architecture.drawio.svg)
 
 ## Is this the right tool for an app?
 
@@ -14,28 +14,40 @@ With Business Premium there are three routes. This pipeline is the third one.
 
 | Route | For | Why |
 |---|---|---|
-| 1. Microsoft Store app in Intune | Everything that is in the Store | Free, no packaging, updates itself |
+| 1. The store: Microsoft Store, or the App Store through Apple Business Manager | Everything that is in there | No packaging, updates itself |
 | 2. The app's own updater | Chrome, Edge, Teams, Microsoft 365 | They already update themselves. Deploy them once and enforce the restart by policy |
 | 3. **This pipeline** | The rest: 7-Zip, Git, Notepad++, AWS CLI, GitHub CLI and similar | Nothing updates them on a laptop without admin rights |
 
 What the paid alternatives cost, and when they are the better choice: [docs/which-route.md](docs/which-route.md).
 
+## Windows and Macs
+
+Both take the same steps. This is what differs:
+
+| | Windows | Mac |
+|---|---|---|
+| New versions come from | [winget](https://github.com/microsoft/winget-pkgs)'s public list | [Homebrew](https://github.com/Homebrew/homebrew-core)'s public history |
+| The installer comes from | The vendor, as msi or exe | The vendor, as pkg |
+| The test | A clean Windows machine installs, updates and removes it as SYSTEM | A clean Mac installs and updates it as root |
+| The pilot needs | Two laptops where it went well | One Mac where it went well |
+| Everyone else gets it | On every laptop that has the app | On every Mac that got the app from Company Portal |
+
 ## What happens when…
 
 | When | Then |
 |---|---|
-| winget lists a new version | Three days later there is a pull request with the test result. Bad releases are usually withdrawn within a few days. |
+| a new version comes out | Three days later there is a pull request with the test result. Bad releases are usually withdrawn within a few days. |
 | the update fails on a pilot laptop | It stops: nobody else gets it, and Teams shows the error code. |
 | the app is open | The update waits and tries again later. Nobody loses work, and it doesn't count as a failure. |
 | too few pilot laptops have the app | After seven days Teams asks you to decide. |
 | the pilot ends on a Friday | It goes to everyone on Monday. |
 | you revert the pull request | The rollout ends, and Company Portal offers the old version again. Laptops that already have the new version keep it. |
 | the vendor's file changes after your approval | The upload is refused, because its SHA-256 doesn't match the approved one. |
-| winget suddenly points to another address | No pull request, but a failed run that says why. |
+| winget suddenly points to another address, or a Mac package contains another program | No pull request, but a failed run that says why. |
 | someone changes an assignment in Intune | The next run puts it back. |
 | a run is cut off halfway | The next one cleans up and finishes the job. |
 
-People who don't have an app yet find it in Company Portal and install it without admin rights. The update itself only concerns laptops that already have the app, so nobody gets software they didn't ask for.
+People who don't have an app yet find it in Company Portal and install it without admin rights. The update itself only concerns laptops that already have the app, so nobody gets software they didn't ask for. Only the Macs in the pilot get every Mac app.
 
 ## Security
 
@@ -53,7 +65,7 @@ People who don't have an app yet find it in Company Portal and install it withou
 | Microsoft 365 | Nothing on top of Business Premium (Intune Plan 1) |
 | GitHub, public repository | Free |
 | GitHub, private repository | Free, as long as you're the only one who can write to it ([why](docs/decisions.md#14-github-free-is-enough-for-one-person)). For more people: Team, at $4 a month for every member of the organization |
-| Run time in a private repository | About $5 a month for 10 apps and $9 for 20. GitHub includes $12 a month on Free and $18 on Team (December 2026) |
+| Run time in a private repository | About $5 a month for 10 Windows apps and $9 for 20. Each tested update of a Mac app adds about $0.12. GitHub includes $12 a month on Free and $18 on Team (December 2026) |
 | Teams card, heartbeat | Free. Azure isn't used at all |
 
 ## Set it up
@@ -72,19 +84,11 @@ Until that is done, only the checks run. The daily search and the deploy job wai
 
 ## Tests
 
-GitHub runs them for every pull request. It also installs, updates and removes each changed app on a clean Windows machine, as SYSTEM, the way Intune's agent does it. To run the code tests yourself:
+GitHub runs them for every pull request. It also installs and updates each changed app on a clean machine, the way Intune's agent does it: on Windows as SYSTEM, on a Mac as root. To run the code tests yourself:
 
 ```powershell
 Invoke-Pester (Get-ChildItem ./tests -Filter *.Tests.ps1).FullName
 ```
-
-## Limits
-
-- It has been tested against Microsoft's schema and documentation, **not yet in a real tenant**. Start with the dry run and one test laptop.
-- The test machine is Windows Server 2025, not Windows 11, because that is what GitHub's standard x64 machines run. The pilot covers the difference.
-- Copies that people installed only for themselves, and 32-bit copies, aren't updated. SYSTEM can't reach the first, and the pattern for the name leaves out the second.
-- Most installers can't go back to an older version. The protection is that a bad update stops at the pilot.
-- Windows only. Macs could follow the same path with `.pkg` files.
 
 ## ISO/IEC 27001:2022
 

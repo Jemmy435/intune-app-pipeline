@@ -1,6 +1,9 @@
 <#
 .SYNOPSIS
-Which apps have to be tested on Windows for a change, as a JSON list for the test matrix.
+Which apps have to be tested on a clean machine for a change, as a JSON list for the test matrix.
+
+.PARAMETER Platform
+windows or mac: each has machines of its own.
 
 .PARAMETER ChangedFile
 The files that changed, as git lists them.
@@ -11,16 +14,24 @@ Every app, whatever changed.
 [CmdletBinding()]
 [OutputType([string])]
 param(
+    [Parameter(Mandatory)]
+    [ValidateSet('windows', 'mac')]
+    [string]$Platform,
+
     [AllowEmptyCollection()]
     [string[]]$ChangedFile = @(),
 
     [switch]$All
 )
 
-# A change to what runs on the laptops, or to the test itself, concerns every app.
-$shared = '^(src/device/|src/AppPipeline/Public/Package\.ps1$|src/AppPipeline/Private/Script\.ps1$|scripts/Test-App\.ps1$)'
-$apps = @(Get-ChildItem -Path (Join-Path -Path $PSScriptRoot -ChildPath '../apps') -Filter '*.json' | Where-Object Name -ne 'app.schema.json' | Sort-Object -Property Name)
-if (-not $All -and -not @($ChangedFile -match $shared)) {
-    $apps = @($apps | Where-Object { $ChangedFile -contains "apps/$($_.Name)" })
+# A change to what runs on the laptops, or to the test itself, concerns every app of that platform.
+$shared = @{
+    windows = '^(src/device/|src/AppPipeline/Public/Package\.ps1$|src/AppPipeline/Private/Script\.ps1$|scripts/Test-App\.ps1$)'
+    mac     = '^(src/AppPipeline/Public/(Mac)?Package\.ps1$|scripts/Test-MacApp\.ps1$)'
+}
+$apps = Get-ChildItem -Path (Join-Path -Path $PSScriptRoot -ChildPath '../apps') -Filter '*.json' | Sort-Object -Property Name |
+    Where-Object { (Get-Content -Path $_.FullName -Raw | ConvertFrom-Json).platform -eq $Platform }
+if (-not $All -and -not @($ChangedFile -match $shared[$Platform])) {
+    $apps = $apps | Where-Object { $ChangedFile -contains "apps/$($_.Name)" }
 }
 ConvertTo-Json -InputObject @($apps.BaseName | Where-Object { $_ }) -Compress

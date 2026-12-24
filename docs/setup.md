@@ -6,11 +6,11 @@ Setting this up for a company? Read [In a company's or client's tenant](#in-a-co
 
 ## What you need
 
-- **Intune Plan 1**, for example in Microsoft 365 Business Premium, and enrolled laptops with Windows 11 23H2 or newer.
+- **Intune Plan 1**, for example in Microsoft 365 Business Premium, and enrolled laptops: Windows 11 23H2 or newer, macOS 15 or newer.
 - **Global Administrator** in Entra ID, or Privileged Role Administrator together with Application Administrator and Groups Administrator. Only for the setup.
 - **A private GitHub repository** where you're an administrator. A public one would show your app list and the logs to everybody. GitHub Free is enough as long as you're the only one who can write to it. For more people you need GitHub Team ([why](decisions.md#14-github-free-is-enough-for-one-person)).
 - On your computer: PowerShell 7.4 or newer, Git, the Azure CLI and the GitHub CLI.
-- **One enrolled test laptop** that has all approved apps installed.
+- **One enrolled test laptop** that has all approved apps installed. For Macs, one test Mac. It gets the apps by itself.
 
 ## 1. Get your own copy
 
@@ -21,8 +21,8 @@ cd intune-app-pipeline
 
 Decide what you approve before you go on. After step 2, every change to `main` needs a pull request.
 
-- Delete the files in `apps` that you don't want, and put the right person or team under `owner` in the others.
-- `config.json` holds the limits: how long the pilot takes, how many failures stop it, on which days an update may go to everyone, and your time zone.
+- Delete the files in `apps` that you don't want, and put the right person or team under `owner` in the others. The ones for Macs end in `-mac`.
+- `config.json` holds the rules: how long the pilot takes, how many good results it needs, how many failures stop it, on which days an update may go to everyone, and your time zone.
 - Both daily jobs run on weekdays at 08:00 Singapore time. Somewhere else? Change `timezone` in the two workflows that have a `schedule`, and `timeZone` in `config.json`.
 
 ```powershell
@@ -101,12 +101,14 @@ gh secret set HEARTBEAT_URL --repo <owner>/intune-app-pipeline
 
 Put in the test laptop and a few colleagues who tell you when something is wrong. The group can hold laptops or people. An update goes on to everyone once at least two laptops are up to date and none has failed, so every app should be on two of them. The test laptop with all apps is one.
 
+**With Macs,** put in at least one. One good Mac is enough (`minInstallsMac` in `config.json`). Macs in the pilot get every approved Mac app by themselves, so nobody has to install them there from Company Portal.
+
 ## 6. The first run
 
 1. **Is one of these apps already in Intune?** End its assignment first. The pipeline doesn't touch entries that people made, and two entries for one app can keep replacing each other's version.
 2. On GitHub, open **Actions › deploy › Run workflow** and leave **Only show the plan** on. You should see two lines per app: *Pilot started* and *New in Company Portal*.
-3. Run it again with the plan switched off. In Intune, under **Apps › Windows**, there are now two entries per app: `7-Zip` for Company Portal and `Update: 7-Zip 26.05` for the pilot.
-4. Sync the test laptop. What happened there is in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\AppPipeline.log`, next to Intune's own logs.
+3. Run it again with the plan switched off. In Intune, under **Apps › Windows** and **Apps › macOS**, there are now two entries per app: `7-Zip` for Company Portal and `Update: 7-Zip 26.05` for the pilot.
+4. Sync the test laptop. What happened there is in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\AppPipeline.log`, next to Intune's own logs. On a Mac, Intune's logs are in `/Library/Logs/Microsoft/Intune`.
 5. **Switch on the automatic runs.** Until now they only showed the plan too:
 
    ```powershell
@@ -119,7 +121,7 @@ From now on it runs by itself: after every merge, and every weekday at 08:00 Sin
 
 ## Everyday work
 
-When you start **deploy** by hand, **Only show the plan** is on. Switch it off when you mean it.
+When you start **deploy** by hand, **Only show the plan** is on. Switch it off when you mean it. **find updates** has the same switch, but there it's off.
 
 **Approve an update.** Open the pull request, look at the test result and the release notes, and merge when *All checks* is green. On GitHub Free nothing stops you from merging too early, but the deploy job then leaves the app out until the checks are green. GitHub may show **Approve workflows to run** because a bot opened it. You can ignore that: the daily job has already started the checks.
 
@@ -147,7 +149,9 @@ gh variable set APPROVED_COMMIT --repo <owner>/intune-app-pipeline --body <commi
 
 ### Add an app
 
-First check [the other two routes](which-route.md). Then copy `apps/7zip.json` and fill it in:
+First check [the other two routes](which-route.md).
+
+**For Windows,** copy `apps/7zip.json` and fill it in:
 
 | Field | Where it comes from |
 |---|---|
@@ -162,11 +166,33 @@ First check [the other two routes](which-route.md). Then copy `apps/7zip.json` a
 
 You don't have to get `signedBy` and `installed.name` right the first time. Open the pull request: the test prints who really signed the installer and which name it added to Windows' list.
 
+**For Macs,** copy `apps/github-cli-mac.json`. The app has to come as a `.pkg`, from an address with the version in it:
+
+| Field | Where it comes from |
+|---|---|
+| `name` | A name of its own, such as *GitHub CLI for Mac*. When two apps have the same name, Company Portal shows only one |
+| `homebrew` | `formula/<name>` or `cask/<name>`. Search on [formulae.brew.sh](https://formulae.brew.sh): the address of the app's page has both |
+| `installer.url`, `version` | From the vendor. Take the universal package if there is one |
+| `installer.sha256`, `installer.signedBy`, `installed` | The command below prints them |
+| `processes` | The app's programs, if an update has to wait while one is open |
+
+```powershell
+./scripts/Show-MacPackage.ps1 https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_macOS_universal.pkg
+```
+
+It works on any computer. If it lists more than one ID, take the app's own.
+
+**Is there only a package for Apple silicon?** The test runs on an Intel Mac ([why](decisions.md#15-macs-take-the-same-road-with-a-shorter-end)). Switch to the other kind:
+
+```powershell
+gh variable set MAC_RUNNER --body macos-latest --repo <owner>/intune-app-pipeline
+```
+
 ## In a company's or client's tenant
 
 - **One private repository per tenant**, in the organization of the company that owns the tenant. A repository that can reach two tenants is a way from one into the other.
 - **Agree first:** who merges, who owns each app, who is in the pilot, and what happens when that person is on holiday.
-- **Look first:** which apps are already in Intune, whether Multi Admin Approval is on, and whether the laptops use App Control for Business. With enforced script rules, the script on the laptops has to be allowed or signed first. That isn't covered here.
+- **Look first:** which apps are already in Intune, whether Multi Admin Approval is on, and whether the laptops use App Control for Business. With enforced script rules, allow or sign the script on the laptops first.
 - **Start small:** one app, and only IT's own laptops in the pilot.
 - **Check the tenant name** that the setup script prints before you use `-Apply`.
 - **What leaves the tenant:** GitHub's logs and the Teams cards hold app names, versions, counts and error codes. They never name laptops or people.
@@ -186,7 +212,10 @@ You don't have to get `signedBy` and `installed.name` right the first time. Open
 | `was merged, but its checks aren't green` | The version or the change has a problem | Look at the checks. If it was a hiccup, run them again. If not, take the change back and approve `main` as above |
 | `the download isn't the approved file` | The vendor replaced the file | Don't just update the hash. Find out why, or wait for the next version |
 | `comes from another address` | The vendor moved, or something is wrong | Check with the vendor, then change `installer.from` |
-| Nothing happens on a laptop | Laptops check in every few hours | Sync it, then look at `AppPipeline.log` |
+| The test of a Mac app is cancelled after 15 minutes | GitHub had no free Mac with Apple silicon | Run the failed jobs again, or delete the variable `MAC_RUNNER` to test on an Intel Mac |
+| `contains … and not …` | The vendor's package for Macs has another ID now, or another program is in it | Check with the vendor, then change `installed.id` |
+| A Mac app is there, but Intune says *failed* | Intune looks for another ID or version than the one on the Mac | Compare `pkgutil --pkg-info <id>` on that Mac with `installed` in the app file |
+| Nothing happens on a laptop | Laptops check in every few hours | Sync it, then look at `AppPipeline.log`, or on a Mac in `/Library/Logs/Microsoft/Intune` |
 
 ## Take it down
 

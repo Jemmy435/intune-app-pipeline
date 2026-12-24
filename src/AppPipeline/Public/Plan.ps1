@@ -18,13 +18,15 @@ function Get-RingDecision {
         [datetime]$Now
     )
 
+    $onMac = $Entry.Platform -eq 'mac'
+    $noun = if ($onMac) { 'Mac' } else { 'laptop' }
     $answer = { param($Action, $Reason) [pscustomobject]@{ Action = $Action; Reason = $Reason } }
     # Days as people count them: Monday to Thursday is three, whatever the time of day.
     $zone = [TimeZoneInfo]::FindSystemTimeZoneById($Config.timeZone)
     $today = [TimeZoneInfo]::ConvertTimeFromUtc($Now, $zone)
     $days = ($today.Date - [TimeZoneInfo]::ConvertTimeFromUtc($Entry.Since, $zone).Date).Days
-    $done = "$(Format-Count $Result.Installed 'laptop') up to date"
-    $failed = "$(Format-Count $Result.Failed 'laptop') failed$(if ($Result.ErrorCode) { " ($($Result.ErrorCode -join ', '))" })"
+    $done = "$(Format-Count $Result.Installed $noun) up to date"
+    $failed = "$(Format-Count $Result.Failed $noun) failed$(if ($Result.ErrorCode) { " ($($Result.ErrorCode -join ', '))" })"
 
     if ($Entry.Ring -eq 'everyone') {
         $limit = $Config.everyone
@@ -42,11 +44,13 @@ function Get-RingDecision {
     if ($days -lt $limit.days) {
         return & $answer 'Wait' "day $days of $($limit.days), $done"
     }
-    if ($Result.Installed -lt $limit.minInstalls) {
+    # At least one, whatever the settings say: without a single good result, nothing goes to everyone by itself.
+    $needed = [math]::Max(1, $(if ($onMac) { $limit.minInstallsMac } else { $limit.minInstalls }))
+    if ($Result.Installed -lt $needed) {
         if ($days -ge $limit.askAfterDays -and (-not $Entry.Asked -or ($Now - $Entry.Asked).TotalDays -ge 6.5)) {
-            return & $answer 'Ask' "only $done after $days days, and it needs $($limit.minInstalls). Maybe nobody else in the pilot has this app"
+            return & $answer 'Ask' "only $done after $days days, and it needs $needed. Maybe $(if ($onMac) { 'the pilot has too few Macs' } else { 'nobody else in the pilot has this app' })"
         }
-        return & $answer 'Wait' "day $days, $done, it needs $($limit.minInstalls)"
+        return & $answer 'Wait' "day $days, $done, it needs $needed"
     }
     if ($Config.promoteOn -notcontains "$($today.DayOfWeek)") {
         return & $answer 'Wait' "ready ($done), but not on a $($today.DayOfWeek)"
@@ -155,11 +159,12 @@ function Get-DeploymentPlan {
     }
 
     # 3. Other versions. An older one stays until the new one has reached everyone. A newer one goes: Git went back.
+    # On a Mac the older one goes at once: with two required versions, Intune would keep replacing one with the other.
     foreach ($item in $good | Where-Object { $_.Kind -eq 'update' -and $_.Version -ne $App.version }) {
         if ((Compare-AppVersion -Left $item.Version -Right $App.version) -gt 0) {
             & $add 'Remove' $item "Git went back to $($App.version)"
         }
-        elseif ($item.Ring -ne 'everyone' -or $reachesEveryone) {
+        elseif ($item.Ring -ne 'everyone' -or $reachesEveryone -or $App.platform -eq 'mac') {
             & $add 'Remove' $item "replaced by $($App.version)"
         }
         else {
@@ -189,7 +194,7 @@ function Get-DeploymentPlan {
 
     # 5. Assignments that someone changed in the portal.
     foreach ($item in $fix) {
-        $wanted = @(Get-WantedAssignment -Kind $item.Kind -Ring $item.Ring -Target $Config.Target)
+        $wanted = @(Get-WantedAssignment -Entry $item -Target $Config.Target)
         if (Compare-Object -ReferenceObject $wanted -DifferenceObject @($item.Assignment)) {
             & $add 'Assign' $item 'the assignment was changed by hand, or never finished'
         }

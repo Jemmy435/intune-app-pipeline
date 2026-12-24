@@ -3,6 +3,7 @@
   "pilot": {
     "days": 3,
     "minInstalls": 2,
+    "minInstallsMac": 1,
     "stopAtFailures": 1,
     "askAfterDays": 7
   },

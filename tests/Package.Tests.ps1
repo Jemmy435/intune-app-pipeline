@@ -40,7 +40,7 @@ Describe 'Encryption' {
 Describe 'Scripts for the laptops' {
     It 'is valid PowerShell in every mode: <Mode>' -TestCases @(@{ Mode = 'DetectVersion' }, @{ Mode = 'DetectAny' }, @{ Mode = 'Require' }, @{ Mode = 'Deploy' }) {
         param($Mode)
-        foreach ($app in Get-AppDefinition -Path (Join-Path -Path $PSScriptRoot -ChildPath '../apps')) {
+        foreach ($app in Get-AppDefinition -Path (Join-Path -Path $PSScriptRoot -ChildPath '../apps') | Where-Object platform -eq 'windows') {
             $errors = $null
             $text = ConvertTo-DeviceScript -App $app -Mode $Mode
             $null = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$errors)
@@ -95,7 +95,7 @@ Describe 'Teams card' {
             'App updates'
             '**7-Zip 26.06** was stopped: 1 laptop failed (0x80070643), 2 laptops up to date.'
             'Failed: Notepad++: the download failed'
-            '**Git 2.56** is going to the pilot laptops.'
+            '**Git 2.56** is going to the pilot.'
         )
         @($card.body | Where-Object color).Count | Should -Be 2
         $card.body[1].color | Should -Be 'Attention'

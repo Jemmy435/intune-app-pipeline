@@ -28,21 +28,22 @@ function Invoke-DeploymentStep {
     $entry = $Step.Entry
     switch ($Step.Action) {
         'Remove' {
-            Remove-IntuneApp -Id $entry.Id
+            Remove-IntuneApp -Entry $entry
         }
         { $_ -in 'StartPilot', 'AddToPortal', 'RefreshPortal' } {
             $kind = if ($Step.Action -eq 'StartPilot') { 'update' } else { 'install' }
             $new = [pscustomobject]@{
                 Id = if ($entry) { $entry.Id } else { '' }
-                App = $App.Key; Kind = $kind; Version = $App.version
+                Platform = $App.platform; App = $App.Key; Kind = $kind; Version = $App.version
                 Build = Get-AppBuildId -App $App -WithPortalText:($kind -eq 'install')
                 Ring = if ($kind -eq 'update') { 'pilot' } else { 'portal' }
                 Since = $Now; Asked = $null
             }
-            $body = ConvertTo-Win32App -App $App -Kind $kind -Note (ConvertTo-AppNote -Entry $new)
-            $id = Publish-IntuneApp -Body $body -Package $Package -Id $new.Id
+            $content = @{ App = $App; Kind = $kind; Note = ConvertTo-AppNote -Entry $new }
+            $body = if ($App.platform -eq 'mac') { ConvertTo-MacApp @content } else { ConvertTo-Win32App @content }
+            Publish-IntuneApp -Entry $new -Body $body -Package $Package
             if (-not $entry) {
-                Write-IntuneAssignment -Id $id -Wanted (Get-WantedAssignment -Kind $kind -Ring $new.Ring -Target $Config.Target)
+                Write-IntuneAssignment -Entry $new -Target $Config.Target
             }
         }
         { $_ -in 'Promote', 'Stop' } {
@@ -50,14 +51,14 @@ function Invoke-DeploymentStep {
             $entry.Since = $Now
             $entry.Asked = $null
             Write-IntuneNote -Entry $entry
-            Write-IntuneAssignment -Id $entry.Id -Wanted (Get-WantedAssignment -Kind $entry.Kind -Ring $entry.Ring -Target $Config.Target)
+            Write-IntuneAssignment -Entry $entry -Target $Config.Target
         }
         'Ask' {
             $entry.Asked = $Now
             Write-IntuneNote -Entry $entry
         }
         'Assign' {
-            Write-IntuneAssignment -Id $entry.Id -Wanted (Get-WantedAssignment -Kind $entry.Kind -Ring $entry.Ring -Target $Config.Target)
+            Write-IntuneAssignment -Entry $entry -Target $Config.Target
         }
     }
 }

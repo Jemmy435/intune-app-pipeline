@@ -1,6 +1,6 @@
 {
   "waitAfterRelease": 3,
-  "pilot": { "days": 3, "minInstalls": 2, "stopAtFailures": 1, "askAfterDays": 7 },
+  "pilot": { "days": 3, "minInstalls": 2, "minInstallsMac": 1, "stopAtFailures": 1, "askAfterDays": 7 },
   "everyone": { "watchDays": 14, "stopAtFailures": 3, "stopAtFailurePercent": 10 },
   "promoteOn": ["Monday", "Tuesday", "Wednesday", "Thursday"],
   "timeZone": "Asia/Singapore"

@@ -32,7 +32,7 @@ function Get-WingetFolder {
 function Get-WingetVersion {
     <#
     .SYNOPSIS
-    All released versions of a package, newest first. Previews (anything with letters) are left out.
+    All released versions of a package. Previews (anything with letters) are left out.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -48,20 +48,13 @@ function Get-WingetVersion {
     if ($LASTEXITCODE) {
         throw "winget has no package with the ID $Id."
     }
-    $versions = [System.Collections.Generic.List[string]]::new()
-    foreach ($name in $names) {
-        if ($name -match '^\d+(\.\d+)*$') {
-            $versions.Add($name)
-        }
-    }
-    $versions.Sort([Comparison[string]] { param($a, $b) Compare-AppVersion -Left $b -Right $a })
-    $versions
+    $names -match '^\d+(\.\d+)*$'
 }
 
 function Get-WingetManifest {
     <#
     .SYNOPSIS
-    Reads one version's installer details, and its release notes link if there is one.
+    Reads one version's installer details, when it came out, and the link to its release notes if there is one.
     #>
     [CmdletBinding()]
     param(
@@ -90,7 +83,9 @@ function Get-WingetManifest {
             $notes = ($line -replace '^ReleaseNotesUrl:\s*', '').Trim(' ', '"', "'")
         }
     }
-    $manifest | Add-Member -NotePropertyName ReleaseNotesUrl -NotePropertyValue $notes -Force -PassThru
+    $date = [datetime]::MinValue
+    $isKnown = [datetime]::TryParse("$($manifest.ReleaseDate)", [cultureinfo]::InvariantCulture, 'AssumeUniversal, AdjustToUniversal', [ref]$date)
+    $manifest | Add-Member -Force -PassThru -NotePropertyMembers @{ ReleaseNotesUrl = $notes; Released = if ($isKnown) { $date } else { $null } }
 }
 
 function Select-WingetInstaller {
@@ -125,99 +120,4 @@ function Select-WingetInstaller {
             ShownVersion = $shown
         }
     }
-}
-
-function Find-AppUpdate {
-    <#
-    .SYNOPSIS
-    Looks for a newer version of one app and says what it found, in words, whether or not there is one.
-
-    .OUTPUTS
-    An object with App, Found, Version, Released, Installer, ReleaseNotes, Reason and Problem.
-    #>
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)]
-        [object]$App,
-
-        [Parameter(Mandatory)]
-        [string]$Path,
-
-        # Only take versions that have been out for this many days: bad releases are usually withdrawn within a few.
-        [int]$WaitAfterRelease = 0,
-
-        # When this app's version last changed in Git.
-        [AllowNull()]
-        [Nullable[datetime]]$LastChange
-    )
-
-    $now = & $script:Transport.Now
-    $result = [pscustomobject]@{
-        App = $App; Found = $false; Version = $null; Released = $null; Installer = $null; ReleaseNotes = ''; Reason = ''; Problem = $false
-    }
-
-    if ($App.daysBetweenUpdates -and $LastChange -and ($now - $LastChange).TotalDays -lt $App.daysBetweenUpdates) {
-        $result.Reason = "updated less than $($App.daysBetweenUpdates) days ago"
-        return $result
-    }
-
-    $newer = @(Get-WingetVersion -Id $App.winget -Path $Path | Where-Object {
-            (-not $App.track -or $_.StartsWith($App.track)) -and (Compare-AppVersion -Left $_ -Right $App.version) -gt 0
-        })
-    if (-not $newer) {
-        $result.Reason = 'up to date'
-        return $result
-    }
-
-    foreach ($version in $newer) {
-        $manifest = Get-WingetManifest -Id $App.winget -Version $version -Path $Path
-        $released = [datetime]::MinValue
-        $known = [datetime]::TryParse("$($manifest.ReleaseDate)", [cultureinfo]::InvariantCulture, 'AssumeUniversal, AdjustToUniversal', [ref]$released)
-        if ($known -and ($now - $released).TotalDays -lt $WaitAfterRelease) {
-            $result.Reason = "$version is less than $WaitAfterRelease days old"
-            continue
-        }
-
-        $installer = Select-WingetInstaller -Manifest $manifest -Type $App.installer.type
-        $result.Version = $version
-        $result.Released = if ($known) { $released } else { $null }
-        if (-not $installer) {
-            $result.Problem = $true
-            $result.Reason = "$version has no 64-bit $($App.installer.type) installer for the whole laptop"
-        }
-        elseif (-not $installer.Url.StartsWith($App.installer.from, [StringComparison]::Ordinal)) {
-            $result.Problem = $true
-            $result.Reason = "$version comes from another address ($($installer.Url)). Find out why before you change installer.from"
-        }
-        else {
-            $result.Found = $true
-            $result.Installer = $installer
-            $result.ReleaseNotes = $manifest.ReleaseNotesUrl
-            $result.Reason = "$version is available"
-        }
-        return $result
-    }
-    $result
-}
-
-function Edit-AppVersion {
-    <#
-    .SYNOPSIS
-    Puts a found update into the app definition. Switches, publisher and rules stay as people wrote them.
-    #>
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)]
-        [object]$Update
-    )
-
-    $app = $Update.App
-    $app.version = $Update.Version
-    $app.installer.url = $Update.Installer.Url
-    $app.installer.sha256 = $Update.Installer.Sha256
-    $app.installed.version = if ($Update.Installer.ShownVersion) { $Update.Installer.ShownVersion } else { $Update.Version }
-    if ($Update.ReleaseNotes) {
-        $app | Add-Member -NotePropertyName releaseNotes -NotePropertyValue $Update.ReleaseNotes -Force
-    }
-    $app
 }

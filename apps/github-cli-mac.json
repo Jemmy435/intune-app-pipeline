@@ -1,0 +1,23 @@
+{
+  "$schema": "./app.schema.json",
+  "platform": "mac",
+  "name": "GitHub CLI for Mac",
+  "publisher": "GitHub, Inc.",
+  "owner": "DevOps",
+  "description": "Works with GitHub from the command line (gh).",
+  "homebrew": "formula/gh",
+  "version": "2.107.0",
+  "daysBetweenUpdates": 14,
+  "installer": {
+    "type": "pkg",
+    "from": "https://github.com/cli/cli/releases/download/",
+    "url": "https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_macOS_universal.pkg",
+    "sha256": "DA0A37B2B47AD17A645DA08DC40D1CABB70DBDB53849D313DDB9DD11D751C22B",
+    "signedBy": null
+  },
+  "installed": {
+    "id": "com.github.cli",
+    "version": "2.107.0"
+  },
+  "releaseNotes": "https://github.com/cli/cli/releases/tag/v2.107.0"
+}

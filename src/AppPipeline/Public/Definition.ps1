@@ -22,6 +22,7 @@ function Get-AppDefinition {
         }
     }
 
+    $names = @{}
     foreach ($file in $files) {
         if ($Name -and $Name -notcontains $file.BaseName) {
             continue
@@ -43,12 +44,19 @@ function Get-AppDefinition {
         if ($installer.from -match '^https://github\.com/' -and $installer.from -notmatch '^https://github\.com/[^/]+/[^/]+/releases/download/') {
             throw "apps/$($file.Name): anyone can publish on GitHub, so installer.from needs the owner, the repository and /releases/download/."
         }
+        if ($app.platform -eq 'mac' -and -not $installer.url.Contains($app.version)) {
+            throw "apps/$($file.Name): installer.url has to contain the version. The daily search finds the next package by changing it."
+        }
         try {
-            $null = [regex]::new($app.installed.name)
+            $null = [regex]::new([string]$app.installed.name)
         }
         catch {
             throw "apps/$($file.Name): installed.name isn't a valid regular expression."
         }
+        if ($names[$app.name]) {
+            throw "apps/$($file.Name) and apps/$($names[$app.name]) have the same name. Company Portal would show only one of them."
+        }
+        $names[$app.name] = $file.Name
         $app | Add-Member -NotePropertyName Key -NotePropertyValue $file.BaseName -PassThru
     }
 }

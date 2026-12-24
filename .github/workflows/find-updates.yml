@@ -1,6 +1,6 @@
 name: find updates
 
-# Every weekday at 08:00: compares the approved versions with winget and opens a pull request for each newer one.
+# Every weekday at 08:00: looks for newer versions on winget and Homebrew and opens a pull request for each one.
 on:
   schedule:
     - cron: '0 8 * * 1-5'
@@ -10,6 +10,9 @@ on:
       app:
         description: 'Only this app, right away (file name without .json). Leave empty for the normal check.'
         type: string
+      dry_run:
+        description: 'Only show what it finds'
+        type: boolean
 
 permissions: {}
 
@@ -31,9 +34,10 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Compare with winget
+      - name: Compare with winget and Homebrew
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           APP: ${{ inputs.app }}
-        run: ./scripts/Find-Updates.ps1 -App $env:APP
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: ./scripts/Find-Updates.ps1 -App $env:APP -DryRun:($env:DRY_RUN -eq 'true')

@@ -33,11 +33,11 @@ function Wait-AppPublished {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$Id
+        [object]$Entry
     )
 
     for ($i = 0; $i -lt 120; $i++) {
-        $app = Invoke-Graph -Method Get -Path "/deviceAppManagement/mobileApps/$Id" -Label 'Checking the app'
+        $app = Invoke-Graph -Method Get -Path (Get-EntryPath -Entry $Entry) -Label 'Checking the app'
         if ($app.publishingState -eq 'published') {
             return
         }
@@ -94,27 +94,28 @@ function Remove-IntuneApp {
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)]
-        [string]$Id
+        [object]$Entry
     )
 
-    if ($PSCmdlet.ShouldProcess($Id, 'Delete the app entry in Intune')) {
-        $null = Invoke-Graph -Method Delete -Path "/deviceAppManagement/mobileApps/$Id" -Label 'Deleting an entry' -AllowStatus 404
+    if ($PSCmdlet.ShouldProcess($Entry.Id, 'Delete the app entry in Intune')) {
+        $null = Invoke-Graph -Method Delete -Path (Get-EntryPath -Entry $Entry) -Label 'Deleting an entry' -AllowStatus 404
     }
 }
 
 function Write-IntuneAssignment {
-    # Replaces all assignments of an entry with the wanted ones. None means nobody gets it any more.
+    # Gives an entry to the people and laptops that should have it in its ring, and to nobody else.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$Id,
+        [object]$Entry,
 
-        [AllowEmptyCollection()]
-        [string[]]$Wanted = @()
+        [Parameter(Mandatory)]
+        [object]$Target
     )
 
-    $null = Invoke-Graph -Method Post -Path "/deviceAppManagement/mobileApps/$Id/assign" -Label 'Assigning the app' `
-        -Body @{ mobileAppAssignments = @($Wanted | Where-Object { $_ } | ForEach-Object { ConvertTo-GraphAssignment -Text $_ }) }
+    $wanted = @(Get-WantedAssignment -Entry $Entry -Target $Target | Where-Object { $_ })
+    $null = Invoke-Graph -Method Post -Path "$(Get-EntryPath -Entry $Entry)/assign" -Label 'Assigning the app' `
+        -Body @{ mobileAppAssignments = @($wanted | ForEach-Object { ConvertTo-GraphAssignment -Text $_ -Platform $Entry.Platform }) }
 }
 
 function Write-IntuneNote {
@@ -124,6 +125,6 @@ function Write-IntuneNote {
         [object]$Entry
     )
 
-    $null = Invoke-Graph -Method Patch -Path "/deviceAppManagement/mobileApps/$($Entry.Id)" -Label 'Updating the notes' `
-        -Body ([ordered]@{ '@odata.type' = '#microsoft.graph.win32LobApp'; notes = (ConvertTo-AppNote -Entry $Entry) })
+    $null = Invoke-Graph -Method Patch -Path (Get-EntryPath -Entry $Entry) -Label 'Updating the notes' `
+        -Body ([ordered]@{ '@odata.type' = "#$($script:GraphApp[$Entry.Platform].Type)"; notes = (ConvertTo-AppNote -Entry $Entry) })
 }

@@ -1,5 +1,6 @@
 {
   "$schema": "./app.schema.json",
+  "platform": "windows",
   "name": "Notepad++",
   "publisher": "Notepad++ Team",
   "owner": "IT",

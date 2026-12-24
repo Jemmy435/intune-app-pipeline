@@ -1,5 +1,6 @@
 {
   "$schema": "./app.schema.json",
+  "platform": "windows",
   "name": "7-Zip",
   "publisher": "Igor Pavlov",
   "owner": "IT",

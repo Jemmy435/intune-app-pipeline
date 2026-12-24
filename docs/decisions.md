@@ -8,7 +8,7 @@ Store apps and browsers keep themselves up to date. Putting them into a pipeline
 
 ## 2. GitHub Actions does the work
 
-**Why.** Every test needs a Windows machine that nobody has touched before, and GitHub gives a new one for each app and each run. The approval is there too: a pull request with the test result, a name and a date. An Azure function or a server would need both built from scratch.
+**Why.** Every test needs a Windows machine or a Mac that nobody has touched before, and GitHub gives a new one for each app and each run. The approval is there too: a pull request with the test result, a name and a date. An Azure function or a server would need both built from scratch.
 
 **Given up.** GitHub's schedules are best effort. Both daily jobs are set to 08:00 sharp because that is easy to remember, but the full hour is GitHub's busiest moment: a run can start late or, rarely, not at all. That does no harm here. Nothing depends on the exact time, the state is in Intune, and the next run catches up. In a public repository GitHub also switches schedules off after 60 days without activity. A company's copy has to be private anyway.
 
@@ -18,13 +18,13 @@ One file per app holds everything a person decided: source, version, signer, swi
 
 Intune follows Git, never the other way round. An entry that someone changed by hand is put back, and an app that disappears from Git is reported, not deleted: removing software should be a decision, not a side effect.
 
-## 4. winget is only a source of news
+## 4. winget and Homebrew are only a source of news
 
-winget's public repository says which versions exist, where they are and what their hash is. The laptops never use winget themselves.
+winget's public repository says which versions exist, where they are and what their hash is. For Macs, Homebrew's says which versions exist. The laptops never use winget or Homebrew themselves.
 
 Anyone can propose changes there, so an entry could be wrong or malicious. Four things guard against that: the address has to start with a prefix that a person approved, a version has to be three days old, the signer has to be the one in the app file, and a person merges. If the prefix or the signer changes, there's an alarm instead of an update.
 
-The job reads the repository with plain git. GitHub's API stops at 1,000 entries per folder, and AWS CLI alone has over 800 versions.
+The job reads winget's repository with plain git. GitHub's API stops at 1,000 entries per folder, and AWS CLI alone has over 800 versions.
 
 ## 5. Two entries per app in Intune, and no supersedence
 
@@ -54,6 +54,7 @@ An update goes on when three days have passed **and** two laptops are up to date
 - **An open app isn't a failure.** The update waits (exit code 1618), so nobody loses work.
 - **Not on Fridays or weekends,** when nobody is there to help.
 - **When nobody in the pilot has the app,** no number of days helps. After a week the pipeline asks a person.
+- **For Macs one good result is enough,** because many companies only have a few. The number is in `config.json`.
 - **It keeps watching** for two weeks after an update went to everyone, and stops at three failures if they are at least 10%.
 - **A state it doesn't know is an error,** not a guess. Intune's report has two columns for the same thing, a number and a text such as `S1`. The first version read the wrong one and would have waited forever.
 
@@ -77,7 +78,7 @@ The deploy job encrypts and uploads packages itself. Microsoft publishes the for
 
 **Why.** The tool runs on Windows only, and it would be a downloaded program inside the one job that can change every app in the tenant.
 
-Everything uses Graph v1.0, never beta: Microsoft may change beta at any time.
+Everything for Windows uses Graph v1.0. Microsoft may change beta at any time, so only the packages for Macs use it: they don't exist in v1.0 (see [15](#15-macs-take-the-same-road-with-a-shorter-end)).
 
 ## 11. No stored password, one permission, no third-party code
 
@@ -107,9 +108,16 @@ Four objects in Entra ID and a few settings on GitHub don't need a state file, w
 
 **When to pay.** As soon as a second person works on it, or somebody has to approve what you do. GitHub Team costs $4 a month for every member of the organization, so a small organization of its own for this repository can be cheaper than an upgrade of the big one. The setup script then adds the rule. The check stays, because it costs nothing.
 
-## Not solved yet
+## 15. Macs take the same road, with a shorter end
 
-- **A test on Windows 11.** GitHub's standard x64 machines run Windows Server 2025. For installers like these the difference is small, but the pilot is the first real Windows 11.
-- **Going back.** Most installers refuse to install an older version over a newer one. The pipeline stops a bad update, but can't undo it.
-- **Macs.** The same steps would work with `.pkg` files. Homebrew's public list could take winget's place.
-- **Intune's own rings.** Deployments are in public preview. When they can look at results and reach Graph v1.0, they can replace decision 7.
+Search, test, approval and pilot are the same as for Windows. Four things are different.
+
+**The versions come from Homebrew's history, not from its list.** The list only has the current version. AWS CLI gets a new one almost every day, so the current one is always younger than the three days that the pipeline waits, and it would never be updated. In the history on GitHub, each version is a commit with a date. The package itself comes from the vendor's address in the app file. The daily job reads the ID and the version inside it and works out its hash.
+
+**Intune does the last step itself.** On Windows, the update is required for all laptops, and a rule leaves out those without the app. Intune has no such rule for Macs: "required" would install the app everywhere. But since June 2026 it [updates a Mac by itself](https://learn.microsoft.com/en-us/intune/app-management/deployment/add-unmanaged-pkg-macos) when the entry that the app came from gets a newer package. So after a good pilot, the pipeline replaces the package in the Company Portal entry, and that's all.
+
+**The pilot only has one version at a time.** With two required versions of one app, Intune would keep replacing one with the other. So the older entry goes as soon as the next pilot starts. "Required" also means that the Macs in the pilot get every approved Mac app.
+
+**The test runs on an Intel Mac.** GitHub has had too few with Apple silicon since November 2026: jobs wait for 15 minutes and are then cancelled. For universal packages the test is the same on both. A variable switches to the other kind.
+
+**Given up.** Graph's stable version doesn't know packages for Macs, so this part uses beta. It is kept apart: if Microsoft changes something there, the run reports it and the Windows apps go on.

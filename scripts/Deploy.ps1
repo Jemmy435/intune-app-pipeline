@@ -96,7 +96,7 @@ if ($unapproved.Everything) {
     throw 'Nothing was deployed, because the code or the settings on main didn''t come through a tested pull request.'
 }
 if ($report.Problems) {
-    throw "$(@($report.Problems).Count) app(s) failed. The others were handled."
+    throw "$(@($report.Problems).Count) problem(s). Everything else was handled."
 }
 if ($env:HEARTBEAT_URL -and -not $DryRun) {
     # Healthchecks.io or something like it: it warns when this ping stays away, so a pipeline that stopped is noticed.

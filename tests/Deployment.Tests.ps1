@@ -398,7 +398,7 @@ Describe 'Safety' {
 
     It 'stops rather than creating everything again when Intune leaves out the notes' {
         $null = Add-FakeApp -Fake $fake -State 'published' -Body ([ordered]@{ '@odata.type' = '#microsoft.graph.win32LobApp'; displayName = '7-Zip' })
-        { Invoke-TestRun -Fake $fake -App $app } | Should -Throw -ExpectedMessage "*left out the field notes of '7-Zip'*"
+        (Invoke-TestRun -Fake $fake -App $app).Problems | Should -BeLike "Windows: Intune left out the field notes of '7-Zip'*"
         Get-FakeWrite -Fake $fake | Should -BeNullOrEmpty
     }
 
@@ -435,6 +435,6 @@ Describe 'Safety' {
     It 'explains a sign-in that Entra refuses' {
         $env:AZURE_CLIENT_ID = '55555555-5555-4555-8555-555555555555'
         $fake.Faults.Add(@{ On = 'login\.microsoftonline\.com'; Times = 1; Status = 401; Body = @{ error = 'invalid_client'; error_description = 'AADSTS700213: No matching federated identity record found.' } })
-        { Invoke-TestRun -Fake $fake -App $app } | Should -Throw -ExpectedMessage '*Entra sign-in failed*AADSTS700213*'
+        (Invoke-TestRun -Fake $fake -App $app).Problems | Should -BeLike 'Windows: Entra sign-in failed*AADSTS700213*'
     }
 }
