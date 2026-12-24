@@ -78,6 +78,25 @@ Describe 'A new app' {
         )
     }
 
+    It 'can start with one small group for everything, and move on to the whole company later' {
+        $test = '11111111-1111-4111-8111-111111111111' # the same group as the pilot
+        $null = Invoke-TestRun -Fake $fake -App $app -Config (New-TestConfig -Everyone $test)
+        Set-FakeResult -Fake $fake -Name 'Update: 7-Zip 26.06' -Installed 2
+        $fake.Now = $fake.Now.AddDays(3)
+        $null = Invoke-TestRun -Fake $fake -App $app -Config (New-TestConfig -Everyone $test)
+        Get-FakeState -Fake $fake | Should -Be @(
+            '7-Zip | 7-Zip 26.06 | available for pilot'
+            'Update: 7-Zip 26.06 | 7-Zip 26.06 | required for pilot'
+        )
+
+        $report = Invoke-TestRun -Fake $fake -App $app -Config (New-TestConfig -Everyone 'allDevices')
+        Format-TestStep -Report $report | Should -Be @('Done 7-Zip 26.06', 'Assign 7-Zip 26.06', 'Assign 7-Zip 26.06')
+        Get-FakeState -Fake $fake | Should -Be @(
+            '7-Zip | 7-Zip 26.06 | available for all users'
+            'Update: 7-Zip 26.06 | 7-Zip 26.06 | required for all devices'
+        )
+    }
+
     It 'uploads a large installer in blocks, and renews the upload address and the sign-in when they run out' {
         $bytes = [byte[]]::new(17MB)
         [System.Random]::new(1).NextBytes($bytes)

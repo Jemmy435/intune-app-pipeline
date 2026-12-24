@@ -24,7 +24,7 @@ winget's public repository says which versions exist, where they are and what th
 
 Anyone can propose changes there, so an entry could be wrong or malicious. Four things guard against that: the address has to start with a prefix that a person approved, a version has to be three days old, the signer has to be the one in the app file, and a person merges. If the prefix or the signer changes, there's an alarm instead of an update.
 
-The job reads winget's repository with plain git. GitHub's API stops at 1,000 entries per folder, and AWS CLI alone has over 800 versions.
+The job reads winget's repository with plain git. GitHub's API stops at 1,000 entries per folder, and some apps have had almost that many versions.
 
 ## 5. Two entries per app in Intune, and no supersedence
 
@@ -112,7 +112,7 @@ Four objects in Entra ID and a few settings on GitHub don't need a state file, w
 
 Search, test, approval and pilot are the same as for Windows. Four things are different.
 
-**The versions come from Homebrew's history, not from its list.** The list only has the current version. AWS CLI gets a new one almost every day, so the current one is always younger than the three days that the pipeline waits, and it would never be updated. In the history on GitHub, each version is a commit with a date. The package itself comes from the vendor's address in the app file. The daily job reads the ID and the version inside it and works out its hash.
+**The versions come from Homebrew's history, not from its list.** The list only has the current version. Some tools get a new one almost every day. The current one is then always younger than the three days that the pipeline waits, and the tool would never be updated. In the history on GitHub, each version is a commit with a date. The package itself comes from the vendor's address in the app file. The daily job reads the ID and the version inside it and works out its hash.
 
 **Intune does the last step itself.** On Windows, the update is required for all laptops, and a rule leaves out those without the app. Intune has no such rule for Macs: "required" would install the app everywhere. But since June 2026 it [updates a Mac by itself](https://learn.microsoft.com/en-us/intune/app-management/deployment/add-unmanaged-pkg-macos) when the entry that the app came from gets a newer package. So after a good pilot, the pipeline replaces the package in the Company Portal entry, and that's all.
 

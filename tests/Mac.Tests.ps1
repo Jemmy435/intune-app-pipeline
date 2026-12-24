@@ -171,14 +171,14 @@ Describe 'Deploying to Macs' {
     }
 
     It 'delivers the approved package as it is, and the script only when the app needs one' {
-        $null = Invoke-TestRun -Fake $fake -App $app, (New-TestMacApp -Key 'aws-mac' -Name 'AWS CLI for Mac' -Process 'aws')
+        $null = Invoke-TestRun -Fake $fake -App $app, (New-TestMacApp -Key 'zoom-mac' -Name 'Zoom for Mac' -Process 'zoom.us')
         foreach ($entry in $fake.Apps.Values | Where-Object { $_.Body.displayName -match 'GitHub' }) {
             [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($entry.Content['installer.pkg'])) | Should -Be $app.installer.sha256
             $entry.Body.preInstallScript | Should -BeNullOrEmpty
             $entry.Body.ignoreVersionDetection | Should -BeFalse
         }
-        foreach ($entry in $fake.Apps.Values | Where-Object { $_.Body.displayName -match 'AWS' }) {
-            [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($entry.Body.preInstallScript.scriptContent)) | Should -Match "for name in 'aws'; do"
+        foreach ($entry in $fake.Apps.Values | Where-Object { $_.Body.displayName -match 'Zoom' }) {
+            [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($entry.Body.preInstallScript.scriptContent)) | Should -Match "for name in 'zoom\.us'; do"
         }
     }
 

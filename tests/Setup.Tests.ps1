@@ -198,6 +198,18 @@ Describe 'Install-Pipeline.ps1' {
         $global:Setup.GitHub.Variables.PILOT_GROUP_ID | Should -Be '77777777-7777-4777-8777-777777777777'
     }
 
+    It 'can start with one group for everything, and only changes who everyone is when that is over' {
+        $test = '77777777-7777-4777-8777-777777777777'
+        $null = & $script -Repository 'contoso/apps' -PilotGroupId $test -Everyone $test -Apply
+        $global:Setup.GitHub.Variables.PILOT_GROUP_ID | Should -Be $test
+        $global:Setup.GitHub.Variables.EVERYONE_GROUP_ID | Should -Be $test
+
+        $global:Setup.Writes.Clear()
+        $null = & $script -Repository 'contoso/apps' -PilotGroupId $test -Apply
+        $global:Setup.Writes | Should -Be 'PATCH /actions/variables/EVERYONE_GROUP_ID'
+        $global:Setup.GitHub.Variables.EVERYONE_GROUP_ID | Should -Be 'allDevices'
+    }
+
     It 'stops when something is not clear: <What>' -TestCases @(
         @{ What = 'two apps with the same name'; Change = { $global:Setup.Entra.Apps = @([pscustomobject]@{ displayName = 'intune-app-pipeline' }, [pscustomobject]@{ displayName = 'intune-app-pipeline' }) }; Message = 'Entra has 2 applications*' }
         @{ What = 'no administrator'; Change = { $global:Setup.GitHub.Repo.permissions.admin = $false }; Message = 'You aren''t an administrator*' }

@@ -72,8 +72,16 @@ Useful options:
 | Option | Meaning |
 |---|---|
 | `-PilotGroupId <id>` | Use a group that already exists, such as your pilot users |
-| `-Everyone <id>` | Update the members of one group instead of all devices |
+| `-Everyone <id>` | Only for the members of this group, instead of the whole company |
 | `-RequiredReviews 1` | A second person has to approve each pull request. Use this as soon as there are two of you. Needs GitHub Team |
+
+**Try it with a few people first.** Make a security group in Entra ID with two or three people from IT, and use it for both steps. Then nobody else sees the apps or gets an update. Put in people, not laptops, because Company Portal only knows people.
+
+```powershell
+./scripts/Install-Pipeline.ps1 -Repository <owner>/intune-app-pipeline -PilotGroupId <id> -Everyone <id> -Apply
+```
+
+When everything works, run it again with `-PilotGroupId <id> -Apply` and without `-Everyone`. The next run of the deploy job then opens the apps for the whole company.
 
 The script can run again at any time. It only changes what doesn't fit. After an upgrade from GitHub Free to Team, run it once more to add the rule for `main`.
 

@@ -16,7 +16,7 @@ With Business Premium there are three routes. This pipeline is the third one.
 |---|---|---|
 | 1. The store: Microsoft Store, or the App Store through Apple Business Manager | Everything that is in there | No packaging, updates itself |
 | 2. The app's own updater | Chrome, Edge, Teams, Microsoft 365 | They already update themselves. Deploy them once and enforce the restart by policy |
-| 3. **This pipeline** | The rest: 7-Zip, Git, Notepad++, AWS CLI, GitHub CLI and similar | Nothing updates them on a laptop without admin rights |
+| 3. **This pipeline** | The rest: 7-Zip, Git, Notepad++, GitHub CLI and similar | Nothing updates them on a laptop without admin rights |
 
 What the paid alternatives cost, and when they are the better choice: [docs/which-route.md](docs/which-route.md).
 
