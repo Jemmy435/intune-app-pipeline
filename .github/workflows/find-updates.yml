@@ -19,6 +19,8 @@ concurrency:
 jobs:
   find:
     name: Look for newer versions
+    # A fresh copy stays quiet: the daily search starts when the setup is done. By hand it always runs.
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.AZURE_CLIENT_ID != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # push the branch

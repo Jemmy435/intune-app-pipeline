@@ -68,7 +68,7 @@ gh auth login
 
 The script creates the app registration, the pilot group, the rules for `main` and the settings on GitHub. The full steps, including what to do in a company tenant and how to add an app, are in [docs/setup.md](docs/setup.md).
 
-Until that is done, only the checks and the daily search run, and the deploy job is skipped. After it, automatic runs only show the plan until you set the variable `LIVE` to `true`.
+Until that is done, only the checks run. The daily search and the deploy job wait for the setup. After it, automatic runs only show the plan until you set the variable `LIVE` to `true`.
 
 ## Tests
 
