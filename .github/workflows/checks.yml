@@ -91,8 +91,7 @@ jobs:
             "$platform=$apps" | Tee-Object -FilePath $env:GITHUB_OUTPUT -Append
           }
 
-  app:
-    name: Test ${{ matrix.app }}
+  windows: # one job per app, shown as "windows (7zip)"
     needs: pick
     if: needs.pick.outputs.windows != '[]'
     strategy:
@@ -117,8 +116,7 @@ jobs:
           APP: ${{ matrix.app }}
         run: ./scripts/Test-App.ps1 -App $env:APP -PreviousPath ./approved/apps
 
-  mac-app:
-    name: Test ${{ matrix.app }}
+  mac:
     needs: pick
     if: needs.pick.outputs.mac != '[]'
     strategy:
@@ -148,7 +146,7 @@ jobs:
   # One fixed name for branch protection, whichever apps changed.
   result:
     name: All checks
-    needs: [code, laptop, secrets, pick, app, mac-app]
+    needs: [code, laptop, secrets, pick, windows, mac]
     if: always()
     runs-on: ubuntu-latest
     steps:
