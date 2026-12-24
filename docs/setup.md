@@ -115,7 +115,7 @@ Put in the test laptop and a few colleagues who tell you when something is wrong
 
 1. **Is one of these apps already in Intune?** End its assignment first. The pipeline doesn't touch entries that people made, and two entries for one app can keep replacing each other's version.
 2. On GitHub, open **Actions › deploy › Run workflow** and leave **Only show the plan** on. You should see two lines per app: *Pilot started* and *New in Company Portal*.
-3. Run it again with the plan switched off. In Intune, under **Apps › Windows** and **Apps › macOS**, there are now two entries per app: `7-Zip` for Company Portal and `Update: 7-Zip 26.05` for the pilot.
+3. Run it again with the plan switched off. In Intune, under **Apps › Windows** and **Apps › macOS**, there are now two entries per app: `7-Zip` for Company Portal and `Update: 7-Zip 26.06` for the pilot.
 4. Sync the test laptop. What happened there is in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\AppPipeline.log`, next to Intune's own logs. On a Mac, Intune's logs are in `/Library/Logs/Microsoft/Intune`.
 5. **Switch on the automatic runs.** Until now they only showed the plan too:
 
