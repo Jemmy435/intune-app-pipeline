@@ -246,6 +246,7 @@ gh variable set MAC_RUNNER --body macos-latest --repo <owner>/intune-app-pipelin
 | `didn't come from a merged pull request` | Someone changed `main` directly | [Everyday work](#everyday-work), *Change something yourself* |
 | `was merged while its checks are still running` | Merged too early | Wait until they're green, then run **deploy** again. The next daily run does it too |
 | `was merged, but its checks aren't green` | The version or the change has a problem | Look at the checks. If it was a hiccup, run them again. If not, take the change back and approve `main` as above |
+| `was merged without any checks`, or in Teams `its test never finished` | GitHub didn't start the test, for example during an outage | **Actions › checks › Run workflow**, on the branch `update/<app>`. If it's merged already, switch on *Test every app* there, because nothing counts as changed any more, and run **deploy** afterwards |
 | `the download isn't the approved file` | The vendor replaced the file | Don't just update the hash. Find out why, or wait for the next version |
 | `comes from another address` | The vendor moved, or something is wrong | Check with the vendor, then change `installer.from` |
 | *Tell Teams* fails after a test | Teams refused the card, for example because the workflow was deleted there | Step 4. The test itself still counts, so you can merge |

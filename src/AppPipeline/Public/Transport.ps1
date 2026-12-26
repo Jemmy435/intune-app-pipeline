@@ -37,7 +37,7 @@ function Register-PipelineTransport {
 function Invoke-PipelineRequest {
     <#
     .SYNOPSIS
-    Sends a request, and tries again after throttling (429), time-outs and 5xx errors.
+    Sends a request, and tries again after throttling, time-outs and 5xx errors.
 
     .DESCRIPTION
     Errors name the request by its Label, never by its address, because the Teams and upload addresses are secrets.
@@ -80,7 +80,9 @@ function Invoke-PipelineRequest {
             throw 'Multi Admin Approval protects apps in this tenant, so Intune refuses changes from the pipeline. Add the pipeline''s app registration to the Exclusions of that access policy (docs/setup.md). The pull request is already the second approval.'
         }
 
-        $canRetry = $status -in 0, 408, 429 -or ($status -ge 500 -and $status -le 504)
+        # GitHub throttles with 403, and then says when to come back.
+        $isThrottled = $status -eq 429 -or ($status -eq 403 -and (Get-HeaderValue -Headers $response.Headers -Name 'Retry-After'))
+        $canRetry = $isThrottled -or $status -in 0, 408 -or ($status -ge 500 -and $status -le 504)
         if (-not $canRetry -or $attempt -ge $MaxAttempts) {
             $detail = if ($status -eq 0) { 'no answer' } else { "HTTP $status" }
             if ($reason) {

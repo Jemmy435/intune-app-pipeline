@@ -4,7 +4,7 @@ function Get-CommitProblem {
     Asks GitHub which pull request each commit came from, and says what was wrong. Commits that are fine aren't in the answer.
 
     .DESCRIPTION
-    Uses GraphQL, because it answers for 50 commits at once. The REST API needs three requests for each of them.
+    Uses GraphQL, because it answers for many commits at once. The REST API needs three requests for each of them.
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -21,6 +21,11 @@ function Get-CommitProblem {
     )
 
     $web = "$(if ($env:GITHUB_SERVER_URL) { $env:GITHUB_SERVER_URL } else { 'https://github.com' })/$Repository"
+    $origin = @{
+        Question = 'where the commits on main came from'
+        Field    = 'associatedPullRequests(first: 3) { nodes { number merged baseRefName headRefOid mergedBy { __typename } } }'
+        Size     = 50
+    }
     $pulls = @{}
     $waiting = @($Commit)
     for ($attempt = 1; $waiting.Count -and $attempt -le 6; $attempt++) {
@@ -28,15 +33,13 @@ function Get-CommitProblem {
             # Right after a merge, GitHub may need a moment to connect the commit with its pull request.
             & $script:Transport.Sleep 10
         }
-        for ($start = 0; $start -lt $waiting.Count; $start += 50) {
-            $batch = @($waiting | Select-Object -Skip $start -First 50)
-            $answer = Read-CommitOrigin -Commit $batch -Repository $Repository -Token $Token
-            for ($i = 0; $i -lt $batch.Count; $i++) {
-                $pulls[$batch[$i]] = $answer."c$i".associatedPullRequests.nodes | Where-Object { $_.merged -and $_.baseRefName -eq 'main' } | Select-Object -First 1
-            }
+        $answers = Read-Commit -Commit $waiting -Repository $Repository -Token $Token @origin
+        foreach ($id in $waiting) {
+            $pulls[$id] = $answers[$id].associatedPullRequests.nodes | Where-Object { $_.merged -and $_.baseRefName -eq 'main' } | Select-Object -First 1
         }
         $waiting = @($waiting | Where-Object { -not $pulls[$_] })
     }
+    $tests = Get-TestState -Commit @($pulls.Values | Where-Object { $_ } | ForEach-Object { $_.headRefOid } | Select-Object -Unique) -Repository $Repository -Token $Token
 
     $problems = @{}
     foreach ($id in $Commit) {
@@ -47,17 +50,17 @@ function Get-CommitProblem {
         }
 
         $name = "[Pull request $($pull.number)]($web/pull/$($pull.number))"
-        $checks = @($pull.commits.nodes.commit.checkSuites.nodes | Where-Object { $_.app.slug -eq 'github-actions' } | ForEach-Object { $_.checkRuns.nodes })
+        $test = $tests[$pull.headRefOid]
         if ($pull.mergedBy.__typename -ne 'User') {
             $problems[$id] = "$name wasn't merged by a person."
         }
-        elseif ($checks.conclusion -contains 'SUCCESS') {
+        elseif ($test -eq 'passed') {
             continue
         }
-        elseif (-not $checks) {
+        elseif ($test -eq 'none') {
             $problems[$id] = "$name was merged without any checks."
         }
-        elseif ($checks.status -ne 'COMPLETED') {
+        elseif ($test -eq 'running') {
             $problems[$id] = "$name was merged while its checks are still running. Start this job again when they're green."
         }
         else {
@@ -67,16 +70,16 @@ function Get-CommitProblem {
     $problems
 }
 
-function Read-CommitOrigin {
+function Get-TestState {
     <#
     .SYNOPSIS
-    The merged pull request of each commit, who merged it, and how its last checks ended. The answer has c0 for the first
-    commit, c1 for the second, and so on.
+    How the checks of each commit ended: passed, failed, running or none.
     #>
     [CmdletBinding()]
+    [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)]
-        [ValidateCount(1, 50)]
+        [AllowEmptyCollection()]
         [string[]]$Commit,
 
         [Parameter(Mandatory)]
@@ -86,34 +89,87 @@ function Read-CommitOrigin {
         [string]$Token
     )
 
-    $lines = for ($i = 0; $i -lt $Commit.Count; $i++) {
-        "c$($i): object(oid: `"$($Commit[$i])`") { ...origin }"
+    $checks = @{
+        Question = 'how the checks ended'
+        # The suites have a filter by name as well, but GitHub never finds anything with it.
+        Field    = 'checkSuites(last: 20) { nodes { status app { slug } checkRuns(first: 1, filterBy: { checkName: "All checks", checkType: LATEST }) { nodes { conclusion } } } }'
+        # This is a lot of work for GitHub. With 50 commits it refused, with 25 it didn't.
+        Size     = 10
     }
-    $query = @"
-query(`$owner: String!, `$name: String!) {
-  repository(owner: `$owner, name: `$name) {
-    $($lines -join "`n    ")
-  }
+    $answers = Read-Commit -Commit $Commit -Repository $Repository -Token $Token @checks
+    $states = @{}
+    foreach ($id in $Commit) {
+        # Every app with access to the repository has a suite here, used or not. Only GitHub Actions counts.
+        $suites = @($answers[$id].checkSuites.nodes | Where-Object { $_.app.slug -eq 'github-actions' })
+        $results = @($suites | ForEach-Object { $_.checkRuns.nodes.conclusion } | Where-Object { $_ })
+        $states[$id] = if ($results -contains 'SUCCESS') { 'passed' }
+        # "All checks" waits for the other jobs, and GitHub doesn't know it before they are done.
+        elseif ($suites | Where-Object status -ne 'COMPLETED') { 'running' }
+        elseif ($results) { 'failed' }
+        else { 'none' }
+    }
+    $states
 }
-fragment origin on Commit {
-  associatedPullRequests(first: 3) { nodes {
-    number merged baseRefName mergedBy { __typename }
-    commits(last: 1) { nodes { commit {
-      checkSuites(last: 10, filterBy: { checkName: "All checks" }) { nodes {
-        app { slug }
-        checkRuns(first: 1, filterBy: { checkName: "All checks", checkType: LATEST }) { nodes { status conclusion } }
-      } }
-    } } }
-  } }
-}
-"@
-    Invoke-GitHubQuery -Query $query -Repository $Repository -Token $Token -Question 'where the commits on main came from'
+
+function Read-Commit {
+    <#
+    .SYNOPSIS
+    Asks GitHub the same about many commits. Returns the answers by commit.
+
+    .PARAMETER Field
+    What to ask about each commit, in GraphQL.
+
+    .PARAMETER Size
+    How many commits go into one request.
+
+    .PARAMETER Question
+    As in Invoke-GitHubQuery.
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [string[]]$Commit,
+
+        [Parameter(Mandatory)]
+        [string]$Field,
+
+        [Parameter(Mandatory)]
+        [int]$Size,
+
+        [Parameter(Mandatory)]
+        [string]$Repository,
+
+        [Parameter(Mandatory)]
+        [string]$Token,
+
+        [Parameter(Mandatory)]
+        [string]$Question
+    )
+
+    $answers = @{}
+    for ($start = 0; $start -lt $Commit.Count; $start += $Size) {
+        $batch = @($Commit | Select-Object -Skip $start -First $Size)
+        # c0 is the first commit of the request, c1 the second, and so on.
+        $lines = for ($i = 0; $i -lt $batch.Count; $i++) {
+            "c$($i): object(oid: `"$($batch[$i])`") { ... on Commit { $Field } }"
+        }
+        $answer = Invoke-GitHubQuery -Field ($lines -join "`n") -Repository $Repository -Token $Token -Question $Question
+        for ($i = 0; $i -lt $batch.Count; $i++) {
+            $answers[$batch[$i]] = $answer."c$i"
+        }
+    }
+    $answers
 }
 
 function Invoke-GitHubQuery {
     <#
     .SYNOPSIS
-    Asks GitHub's GraphQL API about one repository. The query gets its owner and name as variables.
+    Asks GitHub's GraphQL API about one repository.
+
+    .PARAMETER Field
+    What to ask about the repository, in GraphQL.
 
     .PARAMETER Question
     What it is about, for the error message: "GitHub didn't say ...".
@@ -121,7 +177,7 @@ function Invoke-GitHubQuery {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$Query,
+        [string]$Field,
 
         [Parameter(Mandatory)]
         [string]$Repository,
@@ -134,7 +190,8 @@ function Invoke-GitHubQuery {
     )
 
     $owner, $name = $Repository -split '/', 2
-    $body = @{ query = $Query; variables = @{ owner = $owner; name = $name } } | ConvertTo-Json -Compress
+    $query = "query(`$owner: String!, `$name: String!) { repository(owner: `$owner, name: `$name) {`n$Field`n} }"
+    $body = @{ query = $query; variables = @{ owner = $owner; name = $name } } | ConvertTo-Json -Compress
     $uri = if ($env:GITHUB_GRAPHQL_URL) { $env:GITHUB_GRAPHQL_URL } else { 'https://api.github.com/graphql' }
     $answer = (Invoke-PipelineRequest -Method Post -Uri $uri -Label 'Asking GitHub about pull requests' -Headers @{ Authorization = "Bearer $Token" } -Body $body).Body
     if ($answer.errors -or -not $answer.data.repository) {

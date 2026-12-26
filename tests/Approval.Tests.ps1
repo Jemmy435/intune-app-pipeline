@@ -47,7 +47,7 @@ Describe 'Get-UnapprovedChange' {
         $found = Find-Change
         $found.Everything | Should -BeNullOrEmpty
         $found.Apps.Count | Should -Be 0
-        $fake.Requests | Should -HaveCount 1
+        $fake.Requests | Should -HaveCount 2 # where the commits came from, and how the tests ended
     }
 
     It 'asks nothing when nothing changed, or only documents' {
@@ -84,6 +84,7 @@ Describe 'Get-UnapprovedChange' {
         @{ What = 'with failed checks'; Pull = @{ Checks = 'FAILURE' }; Message = "*pull/5) was merged, but its checks aren't green." }
         @{ What = 'with skipped checks'; Pull = @{ Checks = 'SKIPPED' }; Message = "*pull/5) was merged, but its checks aren't green." }
         @{ What = 'whose checks still run'; Pull = @{ Checks = 'RUNNING' }; Message = "*pull/5) was merged while its checks are still running. Start this job again when they're green." }
+        @{ What = 'whose failed checks run again'; Pull = @{ Checks = 'FAILURE', 'RUNNING' }; Message = '*pull/5) was merged while its checks are still running.*' }
         @{ What = 'that something else than GitHub Actions checked'; Pull = @{ CheckedBy = 'other-app' }; Message = '*pull/5) was merged without any checks.' }
         @{ What = 'for another branch'; Pull = @{ Base = 'test' }; Message = "*didn't come from a merged pull request." }
         @{ What = 'that is still open'; Pull = @{ Merged = $false }; Message = "*didn't come from a merged pull request." }
@@ -105,7 +106,7 @@ Describe 'Get-UnapprovedChange' {
             & (Get-Module -Name FakeIntune) { param($Fake, $Request) Invoke-FakeIntune -Fake $Fake -Request $Request } $fake $Request
         }.GetNewClosure()
         (Find-Change).Apps.Count | Should -Be 0
-        $fake.Requests | Should -HaveCount 3
+        $fake.Requests | Should -HaveCount 4
     }
 
     It 'keeps the commits apart when there are more than fit in one question' {
@@ -114,7 +115,14 @@ Describe 'Get-UnapprovedChange' {
         $wrong = Invoke-Git rev-parse 'HEAD~55'
         $fake.Pulls[$wrong] = @(New-FakePull 5 -Checks 'FAILURE')
         (Find-Change).Apps['7zip'] | Should -Be "[Pull request 5](https://github.com/contoso/apps/pull/5) was merged, but its checks aren't green."
-        $fake.Requests | Should -HaveCount 2
+        $fake.Requests | Should -HaveCount 8 # 50 and 10 commits, then 6 times 10 tests
+    }
+
+    It 'comes back later when GitHub asks for a break' {
+        $null = Save-Change 'apps/git.json' -Pull (New-FakePull 8)
+        $fake.Faults.Add(@{ On = 'graphql'; Times = 1; Status = 403; Headers = @{ 'Retry-After' = '60' } })
+        (Find-Change).Apps.Count | Should -Be 0
+        $fake.Requests | Should -HaveCount 3
     }
 
     It 'looks at every commit of a branch that was merged as it is, and gives one reason for all of them' {

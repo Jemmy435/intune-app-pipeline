@@ -251,16 +251,22 @@ function New-FakeIntune {
 }
 
 function New-FakePull {
-    # A pull request as GitHub's GraphQL API describes it. Checks holds how each run of 'All checks' ended.
+    # A pull request. Checks holds how each run of 'All checks' ended.
     param([int]$Number, [string]$MergedBy = 'User', [string[]]$Checks = @('SUCCESS'), [string]$Base = 'main', [bool]$Merged = $true, [string]$CheckedBy = 'github-actions')
 
-    $suites = foreach ($check in $Checks) {
-        $run = if ($check -eq 'RUNNING') { @{ status = 'IN_PROGRESS'; conclusion = $null } } else { @{ status = 'COMPLETED'; conclusion = $check } }
-        @{ app = @{ slug = $CheckedBy }; checkRuns = @{ nodes = @($run) } }
+    # Any other app with access to the repository gets a suite too, and may never use it.
+    $suites = @(@{ status = 'QUEUED'; app = @{ slug = 'some-other-app' }; checkRuns = @{ nodes = @() } })
+    $suites += foreach ($check in $Checks) {
+        # 'All checks' waits for the other jobs, so GitHub doesn't know it before they are done.
+        $isRunning = $check -eq 'RUNNING'
+        @{
+            status = $(if ($isRunning) { 'IN_PROGRESS' } else { 'COMPLETED' }); app = @{ slug = $CheckedBy }
+            checkRuns = @{ nodes = @(if (-not $isRunning) { @{ conclusion = $check } }) }
+        }
     }
     @{
         number = $Number; merged = $Merged; baseRefName = $Base; mergedBy = @{ __typename = $MergedBy }
-        commits = @{ nodes = @(@{ commit = @{ checkSuites = @{ nodes = @($suites | Where-Object { $_ }) } } }) }
+        headRefOid = [guid]::NewGuid().ToString('N') + '00000000'; Suites = $suites
     }
 }
 
@@ -269,12 +275,40 @@ function Add-FakeOpenPull {
     param($Fake, [string]$App = '7zip', [string]$Title = '7-Zip 26.05 to 26.06', [string[]]$Checks = @('SUCCESS'), [double]$Opened = 0, [double]$Changed = $Opened, [string]$Branch = "update/$App", [bool]$IsFork = $false)
 
     $number = $Fake.OpenPulls.Count + 1
-    $pull = New-FakePull $number -Checks $Checks -Merged $false
-    $pull.commits.nodes[0].commit.committedDate = $Fake.Now.AddDays(-$Changed).ToString('yyyy-MM-ddTHH:mm:ssZ')
-    $Fake.OpenPulls.Add($pull + @{
+    $Fake.OpenPulls.Add((New-FakePull $number -Checks $Checks -Merged $false) + @{
             title = $Title; url = "https://github.com/contoso/apps/pull/$number"; headRefName = $Branch; isCrossRepository = $IsFork
             createdAt = $Fake.Now.AddDays(-$Opened).ToString('yyyy-MM-ddTHH:mm:ssZ')
+            commits = @{ nodes = @(@{ commit = @{ committedDate = $Fake.Now.AddDays(-$Changed).ToString('yyyy-MM-ddTHH:mm:ssZ') } }) }
         })
+}
+
+function Get-FakeGitHubAnswer {
+    # What GitHub's GraphQL API says about the repository contoso/apps. A pull request comes without its suites, because
+    # they belong to its last commit.
+    param($Fake, [string]$Query)
+
+    function Hide-Suite { process { $pull = $_.Clone(); $pull.Remove('Suites'); $pull } }
+
+    $commits = [regex]::Matches($Query, '(c\d+): object\(oid: "([0-9a-f]{40})"\)')
+    if ($Query -match 'checkSuites' -and ($Query -match 'PullRequests' -or $commits.Count -gt 25)) {
+        return @{ data = @{ repository = $null }; errors = @(@{ message = 'Resource limits for this query exceeded.' }) }
+    }
+    $repository = @{}
+    if ($Query -cmatch 'pullRequests\(states: OPEN, baseRefName: "main"') {
+        $repository.pullRequests = @{ nodes = @($Fake.OpenPulls | Hide-Suite) }
+    }
+    foreach ($commit in $commits) {
+        $id = $commit.Groups[2].Value
+        $repository[$commit.Groups[1].Value] = if ($Query -match 'checkSuites') {
+            $suites = (@($Fake.Pulls.Values | ForEach-Object { $_ }) + $Fake.OpenPulls | Where-Object { $_.headRefOid -eq $id } | Select-Object -First 1).Suites
+            # GitHub accepts a name as a filter for the suites, but then it doesn't find any.
+            @{ checkSuites = @{ nodes = @(if ($Query -notmatch 'checkSuites\([^)]*checkName') { $suites }) } }
+        }
+        else {
+            @{ associatedPullRequests = @{ nodes = @($Fake.Pulls[$id] | Where-Object { $_ } | Hide-Suite) } }
+        }
+    }
+    @{ data = @{ repository = $repository } }
 }
 
 function Save-FakeInstaller {
@@ -345,15 +379,8 @@ function Invoke-FakeIntune {
         '^POST https://api\.github\.com/graphql$' {
             if ($Request.Headers.Authorization -cne 'Bearer github-token') { return New-Answer 401 }
             $question = $Request.Body | ConvertFrom-Json
-            if ($question.query -match 'pullRequests\(states: OPEN, baseRefName: "main"') {
-                # The updates that wait for approval
-                return New-Answer 200 @{ data = @{ repository = $(if ("$($question.variables.owner)/$($question.variables.name)" -eq 'contoso/apps') { @{ pullRequests = @{ nodes = @($Fake.OpenPulls) } } }) } }
-            }
-            $commits = [ordered]@{}
-            foreach ($match in [regex]::Matches($question.query, '(c\d+): object\(oid: "([0-9a-f]{40})"\)')) {
-                $commits[$match.Groups[1].Value] = @{ associatedPullRequests = @{ nodes = @($Fake.Pulls[$match.Groups[2].Value] | Where-Object { $_ }) } }
-            }
-            return New-Answer 200 @{ data = @{ repository = $(if ("$($question.variables.owner)/$($question.variables.name)" -eq 'contoso/apps') { $commits }) } }
+            if ("$($question.variables.owner)/$($question.variables.name)" -ne 'contoso/apps') { return New-Answer 200 @{ data = @{ repository = $null } } }
+            return New-Answer 200 (Get-FakeGitHubAnswer -Fake $Fake -Query $question.query)
         }
         # GitHub: the history of one file at Homebrew
         '^GET https://api\.github\.com/repos/Homebrew/([\w-]+)/commits\?per_page=50&path=(.+)$' {

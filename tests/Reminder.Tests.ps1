@@ -59,6 +59,14 @@ Describe 'Send-Reminder.ps1' {
             $fake.Cards[0].attachments[0].content.actions[0].url | Should -Be 'https://github.com/contoso/apps/pulls'
         }
 
+        It 'copes with a long list' {
+            foreach ($number in 1..30) { Add-FakeOpenPull $fake -App "app$number" -Title "App $number 1.0 to 1.1" -Checks $(if ($number -eq 27) { 'FAILURE' } else { 'SUCCESS' }) -Opened 2 }
+            $null = & "$root/scripts/Send-Reminder.ps1"
+            $text = Get-CardText $fake.Cards[0]
+            $text | Should -HaveCount 31
+            $text | Where-Object { $_ -match 'failed its test' } | Should -BeLike '*App 27 1.0 to 1.1*'
+        }
+
         It 'counts days as people do' {
             # Opened on Friday afternoon. On Monday morning that is three days, although it's less than 72 hours.
             Add-FakeOpenPull $fake -Opened 2.7
@@ -73,8 +81,8 @@ Describe 'Send-Reminder.ps1' {
             $fake.Cards | Should -HaveCount 0
         }
 
-        It 'speaks up when a test never finished' {
-            Add-FakeOpenPull $fake -Checks 'RUNNING' -Opened 1
+        It 'speaks up when a test never <What>' -TestCases @(@{ What = 'finished'; Checks = 'RUNNING' }, @{ What = 'started'; Checks = @() }) {
+            Add-FakeOpenPull $fake -Checks $Checks -Opened 1
             $null = & "$root/scripts/Send-Reminder.ps1"
             (Get-CardText $fake.Cards[0])[0] | Should -Be '**[7-Zip 26.05 to 26.06](https://github.com/contoso/apps/pull/1)** has been waiting for 1 day, and its test never finished.'
         }

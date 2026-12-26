@@ -15,35 +15,24 @@ function Get-WaitingUpdate {
         [string]$Token
     )
 
-    $query = @'
-query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, baseRefName: "main", first: 100, orderBy: { field: CREATED_AT, direction: ASC }) { nodes {
-      title url createdAt headRefName isCrossRepository
-      commits(last: 1) { nodes { commit {
-        committedDate
-        checkSuites(last: 10, filterBy: { checkName: "All checks" }) { nodes {
-          app { slug }
-          checkRuns(first: 1, filterBy: { checkName: "All checks", checkType: LATEST }) { nodes { status conclusion } }
-        } }
-      } } }
-    } }
-  }
-}
+    $open = @'
+pullRequests(states: OPEN, baseRefName: "main", first: 100, orderBy: { field: CREATED_AT, direction: ASC }) { nodes {
+  title url createdAt headRefName headRefOid isCrossRepository commits(last: 1) { nodes { commit { committedDate } } }
+} }
 '@
-    $answer = Invoke-GitHubQuery -Query $query -Repository $Repository -Token $Token -Question 'which updates are waiting'
+    $answer = Invoke-GitHubQuery -Field $open -Repository $Repository -Token $Token -Question 'which updates are waiting'
+    # In a public repository, a stranger can send a pull request from a copy and call its branch whatever they like.
+    $pulls = @($answer.pullRequests.nodes | Where-Object { -not $_.isCrossRepository -and $_.headRefName -like 'update/*' })
+    $tests = Get-TestState -Commit @($pulls.headRefOid | Where-Object { $_ }) -Repository $Repository -Token $Token
     $now = & $script:Transport.Now
-    foreach ($pull in $answer.pullRequests.nodes) {
-        # In a public repository, a stranger can send a pull request from a copy and call its branch whatever they like.
-        if ($pull.isCrossRepository -or $pull.headRefName -notlike 'update/*') {
-            continue
+    foreach ($pull in $pulls) {
+        $test = $tests[$pull.headRefOid]
+        if ($test -in 'running', 'none') {
+            # The daily job has just started this morning's tests, and GitHub may not have noted that yet. After half a day,
+            # something is wrong.
+            $hours = ($now - ([datetime]$pull.commits.nodes[0].commit.committedDate).ToUniversalTime()).TotalHours
+            $test = if ($hours -lt 12) { 'running' } else { 'none' }
         }
-        $commit = $pull.commits.nodes.commit
-        $checks = @($commit.checkSuites.nodes | Where-Object { $_.app.slug -eq 'github-actions' } | ForEach-Object { $_.checkRuns.nodes })
-        $test = if ($checks.conclusion -contains 'SUCCESS') { 'passed' }
-        elseif ($checks.status -contains 'COMPLETED') { 'failed' }
-        elseif (($now - ([datetime]$commit.committedDate).ToUniversalTime()).TotalHours -lt 12) { 'running' }
-        else { 'none' }
         [pscustomobject]@{
             Title = $pull.title; Link = $pull.url; Branch = $pull.headRefName; Opened = ([datetime]$pull.createdAt).ToUniversalTime(); Test = $test
         }
