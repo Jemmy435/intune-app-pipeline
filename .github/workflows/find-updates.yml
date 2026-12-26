@@ -1,6 +1,7 @@
 name: find updates
 
-# Every weekday at 08:00: looks for newer versions on winget and Homebrew and opens a pull request for each one.
+# Every weekday at 08:00: looks for newer versions on winget and Homebrew, opens a pull request for each one, and reminds
+# Teams of those that are still waiting for approval.
 on:
   schedule:
     - cron: '0 8 * * 1-5'
@@ -29,6 +30,7 @@ jobs:
       contents: write # push the branch
       pull-requests: write # open the pull request
       actions: write # start the test
+      checks: read # how the test ended, for the reminder
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,3 +43,10 @@ jobs:
           APP: ${{ inputs.app }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: ./scripts/Find-Updates.ps1 -App $env:APP -DryRun:($env:DRY_RUN -eq 'true')
+      - name: Remind Teams of updates that are still waiting for approval
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+        run: ./scripts/Send-Reminder.ps1

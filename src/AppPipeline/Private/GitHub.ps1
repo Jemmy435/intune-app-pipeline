@@ -107,13 +107,39 @@ fragment origin on Commit {
   } }
 }
 "@
+    Invoke-GitHubQuery -Query $query -Repository $Repository -Token $Token -Question 'where the commits on main came from'
+}
+
+function Invoke-GitHubQuery {
+    <#
+    .SYNOPSIS
+    Asks GitHub's GraphQL API about one repository. The query gets its owner and name as variables.
+
+    .PARAMETER Question
+    What it is about, for the error message: "GitHub didn't say ...".
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Query,
+
+        [Parameter(Mandatory)]
+        [string]$Repository,
+
+        [Parameter(Mandatory)]
+        [string]$Token,
+
+        [Parameter(Mandatory)]
+        [string]$Question
+    )
+
     $owner, $name = $Repository -split '/', 2
-    $body = @{ query = $query; variables = @{ owner = $owner; name = $name } } | ConvertTo-Json -Compress
+    $body = @{ query = $Query; variables = @{ owner = $owner; name = $name } } | ConvertTo-Json -Compress
     $uri = if ($env:GITHUB_GRAPHQL_URL) { $env:GITHUB_GRAPHQL_URL } else { 'https://api.github.com/graphql' }
     $answer = (Invoke-PipelineRequest -Method Post -Uri $uri -Label 'Asking GitHub about pull requests' -Headers @{ Authorization = "Bearer $Token" } -Body $body).Body
     if ($answer.errors -or -not $answer.data.repository) {
         # GraphQL reports errors with HTTP 200.
-        throw "GitHub didn't say where the commits on main came from: $(@($answer.errors.message)[0])"
+        throw "GitHub didn't say ${Question}: $(@($answer.errors.message)[0])"
     }
     $answer.data.repository
 }

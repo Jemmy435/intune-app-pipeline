@@ -233,6 +233,7 @@ function New-FakeIntune {
         Problems        = [System.Collections.Generic.List[string]]::new()
         Faults          = [System.Collections.Generic.List[hashtable]]::new()
         Pulls           = @{}
+        OpenPulls       = [System.Collections.Generic.List[object]]::new()
         Homebrew        = @{}
         MinutesPerBlock = 0
         IsCut           = $false
@@ -261,6 +262,19 @@ function New-FakePull {
         number = $Number; merged = $Merged; baseRefName = $Base; mergedBy = @{ __typename = $MergedBy }
         commits = @{ nodes = @(@{ commit = @{ checkSuites = @{ nodes = @($suites | Where-Object { $_ }) } } }) }
     }
+}
+
+function Add-FakeOpenPull {
+    # An open pull request of the daily job. Checks as in New-FakePull; Opened and Changed are days before now.
+    param($Fake, [string]$App = '7zip', [string]$Title = '7-Zip 26.05 to 26.06', [string[]]$Checks = @('SUCCESS'), [double]$Opened = 0, [double]$Changed = $Opened, [string]$Branch = "update/$App", [bool]$IsFork = $false)
+
+    $number = $Fake.OpenPulls.Count + 1
+    $pull = New-FakePull $number -Checks $Checks -Merged $false
+    $pull.commits.nodes[0].commit.committedDate = $Fake.Now.AddDays(-$Changed).ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $Fake.OpenPulls.Add($pull + @{
+            title = $Title; url = "https://github.com/contoso/apps/pull/$number"; headRefName = $Branch; isCrossRepository = $IsFork
+            createdAt = $Fake.Now.AddDays(-$Opened).ToString('yyyy-MM-ddTHH:mm:ssZ')
+        })
 }
 
 function Save-FakeInstaller {
@@ -327,10 +341,14 @@ function Invoke-FakeIntune {
             $Fake.Tokens[$token] = $Fake.Now.AddSeconds(3599)
             return New-Answer 200 @{ access_token = $token; expires_in = 3599 }
         }
-        # GitHub: the pull request that each commit came from
+        # GitHub: the open pull requests, or the pull request that each commit came from
         '^POST https://api\.github\.com/graphql$' {
             if ($Request.Headers.Authorization -cne 'Bearer github-token') { return New-Answer 401 }
             $question = $Request.Body | ConvertFrom-Json
+            if ($question.query -match 'pullRequests\(states: OPEN, baseRefName: "main"') {
+                # The updates that wait for approval
+                return New-Answer 200 @{ data = @{ repository = $(if ("$($question.variables.owner)/$($question.variables.name)" -eq 'contoso/apps') { @{ pullRequests = @{ nodes = @($Fake.OpenPulls) } } }) } }
+            }
             $commits = [ordered]@{}
             foreach ($match in [regex]::Matches($question.query, '(c\d+): object\(oid: "([0-9a-f]{40})"\)')) {
                 $commits[$match.Groups[1].Value] = @{ associatedPullRequests = @{ nodes = @($Fake.Pulls[$match.Groups[2].Value] | Where-Object { $_ }) } }

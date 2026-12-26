@@ -124,8 +124,8 @@ function Send-TeamsCard {
         RefreshPortal = 'is now the version in Company Portal.'
         Assign        = 'had its assignment put back'
     }
-    $urgent = [System.Collections.Generic.List[string]]::new()
-    $normal = [System.Collections.Generic.List[string]]::new()
+    $urgent = [System.Collections.Generic.List[hashtable]]::new()
+    $normal = [System.Collections.Generic.List[hashtable]]::new()
     foreach ($step in $Report.Steps | Where-Object { $texts.ContainsKey($_.Action) }) {
         $line = "**$($step.Title)** $($texts[$step.Action])"
         if ($step.Action -in 'Promote', 'Stop', 'Ask') {
@@ -134,24 +134,12 @@ function Send-TeamsCard {
         elseif (-not $line.EndsWith('.')) {
             $line += '.'
         }
-        if ($step.Action -in 'Stop', 'Ask') { $urgent.Add($line) } else { $normal.Add($line) }
+        if ($step.Action -in 'Stop', 'Ask') { $urgent.Add(@{ text = $line; color = 'Attention' }) } else { $normal.Add(@{ text = $line }) }
     }
     foreach ($problem in $Report.Problems) {
-        $urgent.Add("Failed: $problem")
+        $urgent.Add(@{ text = "Failed: $problem"; color = 'Attention' })
     }
-    if (-not $urgent.Count -and -not $normal.Count) {
-        return
+    if ($urgent.Count -or $normal.Count) {
+        Send-Card -Url $Url -Title 'App updates' -Line ($urgent + $normal) -ButtonUrl $RunUrl
     }
-
-    $blocks = [System.Collections.Generic.List[object]]::new()
-    $blocks.Add([ordered]@{ type = 'TextBlock'; text = 'App updates'; size = 'Medium'; weight = 'Bolder' })
-    foreach ($line in $urgent) { $blocks.Add([ordered]@{ type = 'TextBlock'; text = $line; wrap = $true; color = 'Attention' }) }
-    foreach ($line in $normal) { $blocks.Add([ordered]@{ type = 'TextBlock'; text = $line; wrap = $true }) }
-
-    $card = [ordered]@{ type = 'AdaptiveCard'; '$schema' = 'http://adaptivecards.io/schemas/adaptive-card.json'; version = '1.4'; body = $blocks }
-    if ($RunUrl) {
-        $card.actions = @([ordered]@{ type = 'Action.OpenUrl'; title = 'Details'; url = $RunUrl })
-    }
-    $message = @{ type = 'message'; attachments = @(@{ contentType = 'application/vnd.microsoft.card.adaptive'; content = $card }) }
-    $null = Invoke-PipelineRequest -Method Post -Uri $Url -Label 'Posting to Teams' -Body ($message | ConvertTo-Json -Depth 10 -Compress)
 }

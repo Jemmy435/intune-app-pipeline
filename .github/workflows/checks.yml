@@ -156,3 +156,27 @@ jobs:
         run: |
           echo "$RESULTS"
           ! grep -qE 'failure|cancelled' <<< "$RESULTS"
+
+  # The daily job's own pull requests: tell Teams as soon as there is something to decide.
+  card:
+    name: Tell Teams
+    needs: result
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/update/') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main # not the branch, because this job knows the Teams address
+          persist-credentials: false
+      - name: An update is ready for approval, or its test failed
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          BRANCH: ${{ github.ref_name }}
+          RESULT: ${{ needs.result.result }}
+        run: ./scripts/Send-Reminder.ps1 -Branch $env:BRANCH -Result $env:RESULT

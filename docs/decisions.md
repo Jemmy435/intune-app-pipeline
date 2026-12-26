@@ -121,3 +121,15 @@ Search, test, approval and pilot are the same as for Windows. Four things are di
 **The test runs on an Intel Mac.** GitHub has had too few with Apple silicon since November 2026: jobs wait for 15 minutes and are then cancelled. For universal packages the test is the same on both. A variable switches to the other kind.
 
 **Given up.** Graph's stable version doesn't know packages for Macs, so this part uses beta. It is kept apart: if Microsoft changes something there, the run reports it and the Windows apps go on.
+
+## 16. A reminder comes only while something is waiting
+
+An update that nobody approves never arrives, and without a reminder nobody notices.
+
+**The first card comes after the test,** not when the pull request opens. Before that, there's nothing to decide. From the next weekday on there's one card every morning for everything that is still waiting. On a morning when nothing is waiting, there's none.
+
+**Merging or closing the pull request ends it.** There's no snooze, and nothing to remember between two runs: the open pull requests are the list.
+
+**The job that sends the first card runs the code from `main`,** not the code of the pull request, because it knows the Teams address. It also ignores pull requests from copies of the repository, whatever their branch is called.
+
+**Given up.** Someone who comes back from a holiday finds a row of cards. But a security fix that waits is worth one card a day.

@@ -4,9 +4,9 @@
 
 Intune installs apps, but it doesn't keep them up to date. With Microsoft 365 Business Premium, every new version of 7-Zip or Git means the same manual work again: download, package, upload, assign, and hope it installs everywhere. So updates wait, and old versions with known holes stay on the laptops.
 
-This pipeline does that work, for Windows laptops and for Macs. Every weekday at 08:00 it looks for new versions of the approved apps, tests each one on a clean machine, and opens a pull request. Merging it is the approval. The update goes to a pilot group first, and after three good days to everyone. The first failure in the pilot stops it. There is no server, no add-on licence and no stored password.
+This pipeline does that work, for Windows laptops and for Macs. Every weekday at 08:00 it looks for new versions of the approved apps, opens a pull request for each one, and tests it on a clean machine. Teams tells you when one is ready. Merging it is the approval. The update goes to a pilot group first, and after three good days to everyone. The first failure in the pilot stops it. There is no server, no add-on licence and no stored password.
 
-![Architecture: every weekday at 08:00 Singapore time, a GitHub job compares the approved apps with winget and Homebrew and opens a pull request for each newer version. A clean Windows machine or a clean Mac installs and updates the app, and checks its hash and signer. After the merge, the deploy job signs in to Entra ID without a secret and uploads the app to Intune. Intune gives it to the pilot group first and after three good days to everyone. New apps are offered in Company Portal. Teams gets a card when a rollout starts, stops or needs a person.](docs/architecture.drawio.svg)
+![Architecture: every weekday at 08:00 Singapore time, a GitHub job compares the approved apps with winget and Homebrew and opens a pull request for each newer version. A clean Windows machine or a clean Mac installs and updates the app, and checks its hash and signer. After the merge, the deploy job signs in to Entra ID without a secret and uploads the app to Intune. Intune gives it to the pilot group first and after three good days to everyone. New apps are offered in Company Portal. Teams gets a card when an update is ready to approve, and when a rollout starts, stops or needs a person.](docs/architecture.drawio.svg)
 
 ## Is this the right tool for an app?
 
@@ -37,6 +37,7 @@ Both take the same steps. This is what differs:
 | When | Then |
 |---|---|
 | a new version comes out | Three days later there is a pull request with the test result. Bad releases are usually withdrawn within a few days. |
+| nobody approves it | The laptops keep the version that was approved last. Teams reminds you every weekday morning, until you merge or close the pull request. A newer version takes its place, so there is never more than one per app. |
 | the update fails on a pilot laptop | It stops: nobody else gets it, and Teams shows the error code. |
 | the app is open | The update waits and tries again later. Nobody loses work, and it doesn't count as a failure. |
 | too few pilot laptops have the app | After seven days Teams asks you to decide. |

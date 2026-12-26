@@ -24,6 +24,7 @@
         'Get-PipelineConfig'
         'Get-RingDecision'
         'Get-UnapprovedChange'
+        'Get-WaitingUpdate'
         'Get-WingetVersion'
         'Initialize-PipelineTransport'
         'Initialize-WingetCopy'
@@ -36,6 +37,7 @@
         'Save-AppDefinition'
         'Save-Installer'
         'Select-WingetInstaller'
+        'Send-ReminderCard'
         'Send-TeamsCard'
     )
     CmdletsToExport   = @()

@@ -103,7 +103,7 @@ The pull request is already the second pair of eyes. An approval in Intune for e
 
 ## 4. Connect Teams, and something that watches the watcher
 
-**Teams.** In the channel, open **Workflows** and pick the template **Post to a channel when a webhook request is received**. Copy its URL, and add a co-owner in Power Automate: a workflow stops when its owner's account is removed. Then store the URL. The command asks for it, so it doesn't end up in your history:
+**Teams.** You get a card when an update is ready to approve, when a rollout starts or stops, and when something needs you. In the channel, open **Workflows** and pick the template **Post to a channel when a webhook request is received**. Copy its URL, and add a co-owner in Power Automate: a workflow stops when its owner's account is removed. Then store the URL. The command asks for it, so it doesn't end up in your history:
 
 ```powershell
 gh secret set TEAMS_WEBHOOK_URL --repo <owner>/intune-app-pipeline
@@ -141,7 +141,9 @@ From now on it runs by itself: after every merge, and every weekday at 08:00 Sin
 
 When you start **deploy** by hand, **Only show the plan** is on. Switch it off when you mean it. **find updates** has the same switch, but there it's off.
 
-**Approve an update.** Open the pull request, look at the test result and the release notes, and merge when *All checks* is green. On GitHub Free nothing stops you from merging too early, but the deploy job then leaves the app out until the checks are green. GitHub may show **Approve workflows to run** because a bot opened it. You can ignore that: the daily job has already started the checks.
+**Approve an update.** Teams tells you when one has been tested. Open the pull request, look at the test result and the release notes, and merge when *All checks* is green. On GitHub Free nothing stops you from merging too early, but the deploy job then leaves the app out until the checks are green. GitHub may show **Approve workflows to run** because a bot opened it. You can ignore that: the daily job has already started the checks.
+
+**No time to approve?** Nothing breaks. The laptops keep the version that was approved last, and rollouts that have already started go on. Teams reminds you every weekday morning, with one card for everything that is waiting, until you merge or close the pull request. A newer version takes the place of the waiting one, so you never have more than one pull request per app. But security fixes wait too, so agree on who looks after this when you're away.
 
 **Change something yourself.** Always with a pull request, also when you work alone. The deploy job leaves out an app that was changed on `main` directly, and stops completely when the code or the settings were. If the change was wrong, take it back with a pull request. When `main` is right again, approve it as it is, with the command from the run's summary:
 
@@ -246,6 +248,7 @@ gh variable set MAC_RUNNER --body macos-latest --repo <owner>/intune-app-pipelin
 | `was merged, but its checks aren't green` | The version or the change has a problem | Look at the checks. If it was a hiccup, run them again. If not, take the change back and approve `main` as above |
 | `the download isn't the approved file` | The vendor replaced the file | Don't just update the hash. Find out why, or wait for the next version |
 | `comes from another address` | The vendor moved, or something is wrong | Check with the vendor, then change `installer.from` |
+| *Tell Teams* fails after a test | Teams refused the card, for example because the workflow was deleted there | Step 4. The test itself still counts, so you can merge |
 | The test of a Mac app is cancelled after 15 minutes | GitHub had no free Mac with Apple silicon | Run the failed jobs again, or delete the variable `MAC_RUNNER` to test on an Intel Mac |
 | `contains … and not …` | The vendor's package for Macs has another ID now, or another program is in it | Check with the vendor, then change `installed.id` |
 | A Mac app is there, but Intune says *failed* | Intune looks for another ID or version than the one on the Mac | Compare `pkgutil --pkg-info <id>` on that Mac with `installed` in the app file |
