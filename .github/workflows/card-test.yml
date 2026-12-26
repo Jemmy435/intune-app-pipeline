@@ -1,0 +1,46 @@
+name: card test (temporary)
+on:
+  push:
+    branches: ['update/card-test']
+permissions: {}
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The daily job, with 7-Zip 26.05 as the approved version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # On this machine only: main is this branch, and creating a pull request is only written down.
+          git update-ref refs/remotes/origin/main HEAD
+          real=$(command -v gh); mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/gh" <<SHIM
+          #!/bin/bash
+          printf 'CALL gh %s\n' "\$(printf '%s ' "\$@" | head -c 200 | tr '\n' ' ')" >&2
+          if [ "\$1 \$2" = "pr create" ]; then echo "PULL REQUEST: \$*" >&2; exit 0; fi
+          exec "$real" "\$@"
+          SHIM
+          chmod +x "$RUNNER_TEMP/bin/gh"; export PATH="$RUNNER_TEMP/bin:$PATH"
+          pwsh -NoProfile -File ./scripts/Find-Updates.ps1
+          git fetch --quiet origin && git log --oneline -2 origin/update/7zip && git diff --stat origin/main origin/update/7zip
+      - name: How gh lists pull requests, from people's copies too
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $all = gh pr list -R microsoft/terminal --state all --limit 30 --json 'number,state,title,isCrossRepository' | ConvertFrom-Json
+          "$(@($all).Count) pull requests, $(@($all | Where-Object { -not $_.isCrossRepository }).Count) from the repository itself, states: $(($all.state | Sort-Object -Unique) -join ', ')"
+      - name: The reminder of the morning
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/Send-Reminder.ps1
