@@ -6,18 +6,18 @@
   "owner": "IT",
   "description": "Opens and creates zip, 7z and other archives.",
   "winget": "7zip.7zip",
-  "version": "26.05",
+  "version": "26.06",
   "installer": {
     "type": "exe",
     "from": "https://github.com/ip7z/7zip/releases/download/",
-    "url": "https://github.com/ip7z/7zip/releases/download/26.05/7z2605-x64.exe",
-    "sha256": "FD99E86F57D8F429EF5ED045BF98315AF962E2309B0F1BA87A147A44C71647D0",
+    "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe",
+    "sha256": "9B697F65ECC2D9B0152F5EE96D72DDE522A7827690349D9307935DACF40F42EC",
     "signedBy": null,
     "arguments": "/S"
   },
   "installed": {
     "name": "^7-Zip .+ \\(x64\\)$",
-    "version": "26.05"
+    "version": "26.06"
   },
   "uninstall": {
     "arguments": "/S"
@@ -27,5 +27,5 @@
     "7zG",
     "7z"
   ],
-  "releaseNotes": "https://github.com/ip7z/7zip/releases/tag/26.05"
+  "releaseNotes": "https://github.com/ip7z/7zip/releases/tag/26.06"
 }
