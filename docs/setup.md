@@ -17,18 +17,22 @@ Setting this up for a company? Read [In a company's or client's tenant](#in-a-co
 ```powershell
 git clone https://github.com/Jemmy435/intune-app-pipeline
 cd intune-app-pipeline
+git remote remove origin
 ```
+
+The last line cuts the link to the public repository, so nothing from your company can end up there by accident.
 
 Decide what you approve before you go on. After step 2, every change to `main` needs a pull request.
 
 - Delete the files in `apps` that you don't want, and put the right person or team under `owner` in the others. The ones for Macs end in `-mac`.
+- Look up how each app is called on your laptops: in Intune under **Apps › Monitor › Discovered apps**. Some apps come in two editions. `7-Zip 26.05 (x64)` was installed by the exe, `7-Zip 26.05 (x64 edition)` by the msi. An app file covers only the one that `installed.name` matches. The other laptops count as *Not applicable* and keep their old version. So take the installer that most of your laptops have, and replace the other edition first.
 - `config.json` holds the rules: how long the pilot takes, how many good results it needs, how many failures stop it, on which days an update may go to everyone, and your time zone.
 - Both daily jobs run on weekdays at 08:00 Singapore time. Somewhere else? Change `timezone` in the two workflows that have a `schedule`, and `timeZone` in `config.json`.
 
 ```powershell
 git commit -am "Our approved apps"
 gh auth login
-gh repo create <owner>/intune-app-pipeline --private --source . --remote company --push
+gh repo create <owner>/intune-app-pipeline --private --source . --push
 ```
 
 **In an organization,** an owner has to set two things once, in the **Settings** of the organization:
@@ -39,7 +43,7 @@ gh repo create <owner>/intune-app-pipeline --private --source . --remote company
 ## 2. Run the setup script
 
 ```powershell
-az login --allow-no-subscriptions
+az login --tenant <domain> --allow-no-subscriptions
 
 ./scripts/Install-Pipeline.ps1 -Repository <owner>/intune-app-pipeline
 ```
@@ -75,10 +79,16 @@ Useful options:
 | `-Everyone <id>` | Only for the members of this group, instead of the whole company |
 | `-RequiredReviews 1` | A second person has to approve each pull request. Use this as soon as there are two of you. Needs GitHub Team |
 
-**Try it with a few people first.** Make a security group in Entra ID with two or three people from IT, and use it for both steps. Then nobody else sees the apps or gets an update. Put in people, not laptops, because Company Portal only knows people.
+**Try it with a few people first.** Make a security group with two or three people from IT, and use it for both steps. Then nobody else sees the apps or gets an update. Put in people, not laptops, because Company Portal only knows people.
 
 ```powershell
-./scripts/Install-Pipeline.ps1 -Repository <owner>/intune-app-pipeline -PilotGroupId <id> -Everyone <id> -Apply
+$group = az ad group create --display-name "Intune apps - test" --mail-nickname intune-apps-test --query id --output tsv
+foreach ($person in 'anna@contoso.com', 'ben@contoso.com') {
+    az ad group member add --group $group --member-id (az ad user show --id $person --query id --output tsv)
+}
+
+./scripts/Install-Pipeline.ps1 -Repository <owner>/intune-app-pipeline -PilotGroupId $group -Everyone $group          # shows the plan
+./scripts/Install-Pipeline.ps1 -Repository <owner>/intune-app-pipeline -PilotGroupId $group -Everyone $group -Apply   # does it
 ```
 
 When everything works, run it again with `-PilotGroupId <id> -Apply` and without `-Everyone`. The next run of the deploy job then opens the apps for the whole company.
@@ -116,7 +126,7 @@ Put in the test laptop and a few colleagues who tell you when something is wrong
 1. **Is one of these apps already in Intune?** End its assignment first. The pipeline doesn't touch entries that people made, and two entries for one app can keep replacing each other's version.
 2. On GitHub, open **Actions › deploy › Run workflow** and leave **Only show the plan** on. You should see two lines per app: *Pilot started* and *New in Company Portal*.
 3. Run it again with the plan switched off. In Intune, under **Apps › Windows** and **Apps › macOS**, there are now two entries per app: `7-Zip` for Company Portal and `Update: 7-Zip 26.06` for the pilot.
-4. Sync the test laptop. What happened there is in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\AppPipeline.log`, next to Intune's own logs. On a Mac, Intune's logs are in `/Library/Logs/Microsoft/Intune`.
+4. Give the test laptop something to update: an older version, installed for the whole laptop. For example `winget install --id 7zip.7zip --version <older one> --scope machine` (`winget show --id 7zip.7zip --versions` lists them). Then open Company Portal there and choose **Settings › Sync**. What happened is in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\AppPipeline.log`, next to Intune's own logs. On a Mac, Intune's logs are in `/Library/Logs/Microsoft/Intune`.
 5. **Switch on the automatic runs.** Until now they only showed the plan too:
 
    ```powershell
@@ -138,6 +148,22 @@ When you start **deploy** by hand, **Only show the plan** is on. Switch it off w
 ```powershell
 gh variable set APPROVED_COMMIT --repo <owner>/intune-app-pipeline --body <commit>
 ```
+
+**Take over a newer version of the pipeline.** This gets everything from the public repository except your apps and your settings:
+
+```powershell
+git switch main
+git pull
+git switch --create newer-pipeline
+git fetch https://github.com/Jemmy435/intune-app-pipeline main
+git restore --source FETCH_HEAD --staged --worktree -- . ':!apps/*.json' ':!config.json'
+git restore --source FETCH_HEAD --staged --worktree -- apps/app.schema.json
+git commit -m "Newer version of the pipeline"
+git push --set-upstream origin newer-pipeline
+gh pr create --fill
+```
+
+If you changed the time zone in the two workflows, change it again before the commit.
 
 **Skip a version.** Close the pull request. The next version gets a new one.
 
@@ -223,7 +249,8 @@ gh variable set MAC_RUNNER --body macos-latest --repo <owner>/intune-app-pipelin
 | The test of a Mac app is cancelled after 15 minutes | GitHub had no free Mac with Apple silicon | Run the failed jobs again, or delete the variable `MAC_RUNNER` to test on an Intel Mac |
 | `contains … and not …` | The vendor's package for Macs has another ID now, or another program is in it | Check with the vendor, then change `installed.id` |
 | A Mac app is there, but Intune says *failed* | Intune looks for another ID or version than the one on the Mac | Compare `pkgutil --pkg-info <id>` on that Mac with `installed` in the app file |
-| Nothing happens on a laptop | Laptops check in every few hours | Sync it, then look at `AppPipeline.log`, or on a Mac in `/Library/Logs/Microsoft/Intune` |
+| Laptops with the app are *Not applicable* | Windows knows it under another name there, for example the msi edition | Compare the name under **Discovered apps** with `installed.name` in the app file (step 1) |
+| Nothing happens on a laptop | Laptops check in every few hours | Sync it in Company Portal, under **Settings**. Then look at `AppPipeline.log`, or on a Mac in `/Library/Logs/Microsoft/Intune` |
 
 ## Take it down
 
