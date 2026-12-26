@@ -1,0 +1,31 @@
+{
+  "$schema": "../../../apps/app.schema.json",
+  "platform": "windows",
+  "name": "Git",
+  "publisher": "The Git Development Community",
+  "owner": "IT",
+  "description": "Version control for developers, with Git Bash.",
+  "winget": "Git.Git",
+  "version": "2.56.1.2",
+  "installer": {
+    "type": "inno",
+    "from": "https://github.com/git-for-windows/git/releases/download/",
+    "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe",
+    "sha256": "4666C08263A3D9E2B2631CC27A4B4B4FAC67CE9815470B8FE10219DC09BD8B1F",
+    "signedBy": "Johannes Schindelin",
+    "arguments": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"
+  },
+  "installed": {
+    "name": "^Git$",
+    "version": "2.56.1.2"
+  },
+  "uninstall": {
+    "arguments": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+  },
+  "processes": [
+    "git",
+    "bash",
+    "mintty"
+  ],
+  "releaseNotes": "https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2"
+}

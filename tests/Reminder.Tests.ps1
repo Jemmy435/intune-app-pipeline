@@ -67,11 +67,13 @@ Describe 'Send-Reminder.ps1' {
             $text | Where-Object { $_ -match 'failed its test' } | Should -BeLike '*App 27 1.0 to 1.1*'
         }
 
-        It 'counts days as people do' {
-            # Opened on Friday afternoon. On Monday morning that is three days, although it's less than 72 hours.
+        It 'counts days as people do, in their own time zone' {
+            # Opened on Friday afternoon in Singapore. On Monday morning that is three days, although it's less than 72 hours.
             Add-FakeOpenPull $fake -Opened 2.7
-            $null = & "$root/scripts/Send-Reminder.ps1"
-            (Get-CardText $fake.Cards[0])[0] | Should -BeLike '* for 3 days.'
+            $update = Get-WaitingUpdate -Repository 'contoso/apps' -Token 'github-token'
+            Send-ReminderCard -Update $update -TimeZone 'Asia/Singapore' | Should -BeLike '* for 3 days.'
+            # In New York it was Friday morning, and now it's still Sunday.
+            Send-ReminderCard -Update $update -TimeZone 'America/New_York' | Should -BeLike '* for 2 days.'
         }
 
         It 'leaves this morning''s update alone, because its test has only just started' {

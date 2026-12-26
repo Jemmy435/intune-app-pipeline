@@ -138,6 +138,9 @@ Describe 'Find-Updates.ps1' {
 }
 
 Describe 'Select-TestApp.ps1' {
+    BeforeAll { $folder = New-TestAppFolder }
+    AfterAll { Remove-Item -Path $folder -Recurse -Force }
+
     It 'picks the changed apps only: <Changed>' -TestCases @(
         @{ Changed = 'README.md'; Windows = '[]'; Mac = '[]' }
         @{ Changed = 'apps/7zip.json'; Windows = '["7zip"]'; Mac = '[]' }
@@ -145,20 +148,20 @@ Describe 'Select-TestApp.ps1' {
         @{ Changed = 'apps/app.schema.json'; Windows = '[]'; Mac = '[]' }
     ) {
         param($Changed, $Windows, $Mac)
-        & "$root/scripts/Select-TestApp.ps1" -Platform windows -ChangedFile ($Changed -split ' ') | Should -Be $Windows
-        & "$root/scripts/Select-TestApp.ps1" -Platform mac -ChangedFile ($Changed -split ' ') | Should -Be $Mac
+        & "$root/scripts/Select-TestApp.ps1" -Platform windows -ChangedFile ($Changed -split ' ') -Path $folder | Should -Be $Windows
+        & "$root/scripts/Select-TestApp.ps1" -Platform mac -ChangedFile ($Changed -split ' ') -Path $folder | Should -Be $Mac
     }
 
     It 'picks every app of the platform when what runs there has changed: <Platform>' -TestCases @(
-        @{ Platform = 'windows'; File = 'src/device/App.ps1'; Other = 'src/AppPipeline/Public/MacPackage.ps1' }
-        @{ Platform = 'mac'; File = 'src/AppPipeline/Public/MacPackage.ps1'; Other = 'src/device/App.ps1' }
+        @{ Platform = 'windows'; File = 'src/device/App.ps1'; Other = 'src/AppPipeline/Public/MacPackage.ps1'; All = '["7zip","git"]' }
+        @{ Platform = 'mac'; File = 'src/AppPipeline/Public/MacPackage.ps1'; Other = 'src/device/App.ps1'; All = '["github-cli-mac"]' }
     ) {
-        param($Platform, $File, $Other)
-        $all = & "$root/scripts/Select-TestApp.ps1" -Platform $Platform -All
-        $all | ConvertFrom-Json | Should -Be @(Get-AppDefinition -Path "$root/apps" | Where-Object platform -eq $Platform).Key
-        & "$root/scripts/Select-TestApp.ps1" -Platform $Platform -ChangedFile $File | Should -Be $all
-        & "$root/scripts/Select-TestApp.ps1" -Platform $Platform -ChangedFile $Other | Should -Be '[]'
-        & "$root/scripts/Select-TestApp.ps1" -Platform $Platform | Should -Be '[]'
+        param($Platform, $File, $Other, $All)
+        $select = @{ Platform = $Platform; Path = $folder }
+        & "$root/scripts/Select-TestApp.ps1" @select -All | Should -Be $All
+        & "$root/scripts/Select-TestApp.ps1" @select -ChangedFile $File | Should -Be $All
+        & "$root/scripts/Select-TestApp.ps1" @select -ChangedFile $Other | Should -Be '[]'
+        & "$root/scripts/Select-TestApp.ps1" @select | Should -Be '[]'
     }
 }
 
@@ -169,36 +172,31 @@ Describe 'Deploy.ps1' {
         $env:TEAMS_WEBHOOK_URL = 'https://teams.example/hook?sig=SECRET'
         $env:HEARTBEAT_URL = 'https://heartbeat.example/ping/1'
         $env:GITHUB_STEP_SUMMARY = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "summary-$([guid]::NewGuid().ToString('N')).md"
-        # The real app files, with stand-ins for their installers.
-        foreach ($app in Get-AppDefinition -Path "$root/apps") { $fake.Installers[$app.installer.url] = [System.Text.Encoding]::UTF8.GetBytes($app.name) }
+        # Files as they are in apps/, with stand-ins for their installers.
+        $folder = New-TestAppFolder
+        foreach ($app in Get-AppDefinition -Path $folder) { $fake.Installers[$app.installer.url] = [System.Text.Encoding]::UTF8.GetBytes($app.name) }
     }
     AfterEach {
+        Remove-Item -Path $folder -Recurse -Force
         Remove-Item -Path $env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
         Remove-Item -Path Env:TEAMS_WEBHOOK_URL, Env:HEARTBEAT_URL, Env:GITHUB_STEP_SUMMARY
     }
 
     It 'deploys, tells Teams once, and says that it is alive' {
-        $folder = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "apps-$([guid]::NewGuid().ToString('N'))"
-        $null = New-Item -Path $folder -ItemType Directory
-        try {
-            Copy-Item -Path "$root/apps/app.schema.json" -Destination $folder
-            Save-AppDefinition -App (New-TestApp) -Path $folder
-            $output = & "$root/scripts/Deploy.ps1" -Path $folder | Out-String
-            $output | Should -Match '\| 7-Zip 26\.06 \| New in Company Portal \| new app \|'
-            Get-FakeState -Fake $fake | Should -HaveCount 2
-            $null = & "$root/scripts/Deploy.ps1" -Path $folder
-            $fake.Cards | Should -HaveCount 1
-            $fake.Pings | Should -Be 2
-        }
-        finally {
-            Remove-Item -Path $folder -Recurse -Force
-        }
+        Remove-Item -Path "$folder/*" -Exclude 'app.schema.json'
+        Save-AppDefinition -App (New-TestApp) -Path $folder
+        $output = & "$root/scripts/Deploy.ps1" -Path $folder | Out-String
+        $output | Should -Match '\| 7-Zip 26\.06 \| New in Company Portal \| new app \|'
+        Get-FakeState -Fake $fake | Should -HaveCount 2
+        $null = & "$root/scripts/Deploy.ps1" -Path $folder
+        $fake.Cards | Should -HaveCount 1
+        $fake.Pings | Should -Be 2
     }
 
     It 'shows the plan for all apps in a dry run, changes nothing and tells nobody' {
         $before = $env:GITHUB_EVENT_NAME
         $env:GITHUB_EVENT_NAME = 'schedule'
-        $output = & "$root/scripts/Deploy.ps1" -DryRun | Out-String
+        $output = & "$root/scripts/Deploy.ps1" -Path $folder -DryRun | Out-String
         $env:GITHUB_EVENT_NAME = $before
         $output | Should -Match 'Dry run'
         $output | Should -Match 'only show the plan until the repository variable LIVE is true'
@@ -211,7 +209,7 @@ Describe 'Deploy.ps1' {
 
     It 'fails and tells Teams when something went wrong' {
         # These installers aren't the approved files, so every app has to be refused.
-        { & "$root/scripts/Deploy.ps1" } | Should -Throw -ExpectedMessage '*problem(s). Everything else was handled.'
+        { & "$root/scripts/Deploy.ps1" -Path $folder } | Should -Throw -ExpectedMessage '*problem(s). Everything else was handled.'
         $fake.Apps.Count | Should -Be 0
         $fake.Cards | Should -HaveCount 1
         $fake.Cards[0].attachments[0].content.body[1].text | Should -Match "^Failed: .*isn't the approved file"
@@ -219,8 +217,8 @@ Describe 'Deploy.ps1' {
     }
 
     It 'wants both an app and an action, and an app that exists' {
-        { & "$root/scripts/Deploy.ps1" -App '7zip' } | Should -Throw -ExpectedMessage '*give both the app and the action*'
-        { & "$root/scripts/Deploy.ps1" -Action 'promote' } | Should -Throw -ExpectedMessage '*give both the app and the action*'
-        { & "$root/scripts/Deploy.ps1" -App 'chrome' -Action 'promote' } | Should -Throw -ExpectedMessage 'There is no apps/chrome.json.'
+        { & "$root/scripts/Deploy.ps1" -Path $folder -App '7zip' } | Should -Throw -ExpectedMessage '*give both the app and the action*'
+        { & "$root/scripts/Deploy.ps1" -Path $folder -Action 'promote' } | Should -Throw -ExpectedMessage '*give both the app and the action*'
+        { & "$root/scripts/Deploy.ps1" -Path $folder -App 'chrome' -Action 'promote' } | Should -Throw -ExpectedMessage 'There is no apps/chrome.json.'
     }
 }

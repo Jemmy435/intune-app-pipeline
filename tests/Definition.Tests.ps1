@@ -2,11 +2,13 @@
 
 BeforeAll {
     Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath '../src/AppPipeline/AppPipeline.psd1') -Force
-    $apps = Join-Path -Path $PSScriptRoot -ChildPath '../apps'
-    $folder = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "apps-$([guid]::NewGuid().ToString('N'))"
+    Import-Module -Name (Join-Path -Path $PSScriptRoot -ChildPath 'FakeIntune.psm1') -Force
 }
 
+# These are the only tests about apps/ and config.json as they are here. They hold for any list. All others bring their own.
 Describe 'The approved apps in this repository' {
+    BeforeAll { $apps = Join-Path -Path $PSScriptRoot -ChildPath '../apps' }
+
     It 'are all valid' {
         @(Get-AppDefinition -Path $apps).Count -gt 0 | Should -BeTrue
     }
@@ -19,10 +21,20 @@ Describe 'The approved apps in this repository' {
     }
 
     It 'are written the way the daily job writes them, so pull requests only show real changes' {
-        $null = New-Item -Path $folder -ItemType Directory -Force
         foreach ($app in Get-AppDefinition -Path $apps) {
-            Save-AppDefinition -App $app -Path $folder
-            [System.IO.File]::ReadAllText("$folder/$($app.Key).json") | Should -Be ([System.IO.File]::ReadAllText("$apps/$($app.Key).json") -replace "`r`n", "`n")
+            Save-AppDefinition -App $app -Path $TestDrive
+            [System.IO.File]::ReadAllText("$TestDrive/$($app.Key).json") | Should -Be ([System.IO.File]::ReadAllText("$apps/$($app.Key).json") -replace "`r`n", "`n")
+        }
+    }
+
+    It 'can all be planned, with the rules in config.json' {
+        $null = New-FakeIntune
+        $null = New-TestConfig
+        $env:GITHUB_STEP_SUMMARY = "$TestDrive/summary.md"
+        $plan = & (Join-Path -Path $PSScriptRoot -ChildPath '../scripts/Deploy.ps1') -DryRun | Out-String
+        Remove-Item -Path Env:GITHUB_STEP_SUMMARY
+        foreach ($app in Get-AppDefinition -Path $apps) {
+            $plan | Should -Match ([regex]::Escape("| $($app.name) $($app.version) | Pilot started | approved in Git |"))
         }
     }
 
@@ -39,12 +51,10 @@ Describe 'The approved apps in this repository' {
 
 Describe 'A mistake in an app file' {
     BeforeEach {
-        Remove-Item -Path $folder -Recurse -Force -ErrorAction SilentlyContinue
-        $null = New-Item -Path $folder -ItemType Directory -Force
-        Copy-Item -Path "$apps/app.schema.json" -Destination $folder
-        $app = Get-Content -Path "$apps/7zip.json" -Raw | ConvertFrom-Json -AsHashtable
+        $folder = New-TestAppFolder -Key '7zip'
+        $app = Get-Content -Path "$folder/7zip.json" -Raw | ConvertFrom-Json -AsHashtable
     }
-    AfterAll { Remove-Item -Path $folder -Recurse -Force -ErrorAction SilentlyContinue }
+    AfterEach { Remove-Item -Path $folder -Recurse -Force }
 
     It 'is refused: <What>' -TestCases @(
         @{ What = 'no signer decision'; Change = { $app.installer.Remove('signedBy') }; Message = '*7zip.json doesn''t fit app.schema.json*' }
@@ -76,22 +86,24 @@ Describe 'A mistake in an app file' {
         @{ What = 'an address that the search can''t follow'; Change = { $mac.installer.url = 'https://github.com/cli/cli/releases/download/latest/gh.pkg' }; Message = '*installer.url has to contain the version*' }
     ) {
         param($Change, $Message = '*doesn''t fit app.schema.json*')
-        $mac = Get-Content -Path "$apps/github-cli-mac.json" -Raw | ConvertFrom-Json -AsHashtable
-        $mac | ConvertTo-Json -Depth 5 | Set-Content -Path "$folder/gh.json"
-        (Get-AppDefinition -Path $folder).platform | Should -Be 'mac'
-        . $Change
-        $mac | ConvertTo-Json -Depth 5 | Set-Content -Path "$folder/gh.json"
-        { Get-AppDefinition -Path $folder } | Should -Throw -ExpectedMessage $Message
+        $macs = New-TestAppFolder -Key 'github-cli-mac'
+        try {
+            $mac = Get-Content -Path "$macs/github-cli-mac.json" -Raw | ConvertFrom-Json -AsHashtable
+            (Get-AppDefinition -Path $macs).platform | Should -Be 'mac'
+            . $Change
+            $mac | ConvertTo-Json -Depth 5 | Set-Content -Path "$macs/github-cli-mac.json"
+            { Get-AppDefinition -Path $macs } | Should -Throw -ExpectedMessage $Message
+        }
+        finally { Remove-Item -Path $macs -Recurse -Force }
     }
 
     It 'is refused: two apps with the same name, because Company Portal shows only one of them' {
-        $app | ConvertTo-Json -Depth 5 | Set-Content -Path "$folder/7zip.json"
         $app | ConvertTo-Json -Depth 5 | Set-Content -Path "$folder/7zip-old.json"
         { Get-AppDefinition -Path $folder } | Should -Throw -ExpectedMessage 'apps/7zip.json and apps/7zip-old.json have the same name.*'
     }
 
     It 'is refused: a file name that would not work as a branch name' {
-        $app | ConvertTo-Json -Depth 5 | Set-Content -Path "$folder/7 Zip.json"
+        Rename-Item -Path "$folder/7zip.json" -NewName '7 Zip.json'
         { Get-AppDefinition -Path $folder } | Should -Throw -ExpectedMessage '*lowercase letters*'
     }
 
@@ -105,11 +117,11 @@ Describe 'The groups' {
 
     It 'must be IDs, not names' {
         $env:PILOT_GROUP_ID = 'Pilot laptops'
-        { Get-PipelineConfig -Path (Join-Path -Path $PSScriptRoot -ChildPath '../config.json') } | Should -Throw -ExpectedMessage 'PILOT_GROUP_ID has to be the ID of an Entra group.'
+        { Get-PipelineConfig -Path (Join-Path -Path $PSScriptRoot -ChildPath 'fixtures/config.json') } | Should -Throw -ExpectedMessage 'PILOT_GROUP_ID has to be the ID of an Entra group.'
         $env:PILOT_GROUP_ID = 'allDevices'
-        { Get-PipelineConfig -Path (Join-Path -Path $PSScriptRoot -ChildPath '../config.json') } | Should -Throw -ExpectedMessage 'PILOT_GROUP_ID has to be the ID of an Entra group.'
+        { Get-PipelineConfig -Path (Join-Path -Path $PSScriptRoot -ChildPath 'fixtures/config.json') } | Should -Throw -ExpectedMessage 'PILOT_GROUP_ID has to be the ID of an Entra group.'
         $env:PILOT_GROUP_ID = [guid]::NewGuid()
         $env:EVERYONE_GROUP_ID = ''
-        { Get-PipelineConfig -Path (Join-Path -Path $PSScriptRoot -ChildPath '../config.json') } | Should -Throw -ExpectedMessage 'EVERYONE_GROUP_ID has to be the ID of an Entra group, allDevices or allUsers.'
+        { Get-PipelineConfig -Path (Join-Path -Path $PSScriptRoot -ChildPath 'fixtures/config.json') } | Should -Throw -ExpectedMessage 'EVERYONE_GROUP_ID has to be the ID of an Entra group, allDevices or allUsers.'
     }
 }

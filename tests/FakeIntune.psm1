@@ -121,6 +121,17 @@ function Read-TestMacPackage {
     }
 }
 
+function New-TestAppFolder {
+    # A folder with test apps in place of apps/. Every company approves other apps, so no test may count on the ones there.
+    param([string[]]$Key = @('7zip', 'git', 'github-cli-mac'))
+
+    $folder = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "apps-$([guid]::NewGuid().ToString('N'))"
+    $null = New-Item -Path $folder -ItemType Directory
+    Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath '../apps/app.schema.json') -Destination $folder
+    foreach ($name in $Key) { Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath "fixtures/apps/$name.json") -Destination $folder }
+    $folder
+}
+
 function New-TestConfig {
     param([string]$Everyone = 'allDevices')
 

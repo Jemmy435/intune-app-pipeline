@@ -25,6 +25,7 @@ The last line cuts the link to the public repository, so nothing from your compa
 Decide what you approve before you go on. After step 2, every change to `main` needs a pull request.
 
 - Delete the files in `apps` that you don't want, and put the right person or team under `owner` in the others. The ones for Macs end in `-mac`.
+- Start one app a version behind. Then a real update goes the whole way in step 6, before anything reaches Intune. `git log --oneline -- apps/7zip.json` lists the versions, and `git checkout <commit> -- apps/7zip.json` brings one back.
 - Look up how each app is called on your laptops: in Intune under **Apps › Monitor › Discovered apps**. Some apps come in two editions. `7-Zip 26.05 (x64)` was installed by the exe, `7-Zip 26.05 (x64 edition)` by the msi. An app file covers only the one that `installed.name` matches. The other laptops count as *Not applicable* and keep their old version. So take the installer that most of your laptops have, and replace the other edition first.
 - `config.json` holds the rules: how long the pilot takes, how many good results it needs, how many failures stop it, on which days an update may go to everyone, and your time zone.
 - Both daily jobs run on weekdays at 08:00 Singapore time. Somewhere else? Change `timezone` in the two workflows that have a `schedule`, and `timeZone` in `config.json`.
@@ -125,15 +126,14 @@ Put in the test laptop and a few colleagues who tell you when something is wrong
 
 1. **Is one of these apps already in Intune?** End its assignment first. The pipeline doesn't touch entries that people made, and two entries for one app can keep replacing each other's version.
 2. On GitHub, open **Actions › deploy › Run workflow** and leave **Only show the plan** on. You should see two lines per app: *Pilot started* and *New in Company Portal*.
-3. Run it again with the plan switched off. In Intune, under **Apps › Windows** and **Apps › macOS**, there are now two entries per app: `7-Zip` for Company Portal and `Update: 7-Zip 26.06` for the pilot.
-4. Give the test laptop something to update: an older version, installed for the whole laptop. For example `winget install --id 7zip.7zip --version <older one> --scope machine` (`winget show --id 7zip.7zip --versions` lists them). Then open Company Portal there and choose **Settings › Sync**. What happened is in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\AppPipeline.log`, next to Intune's own logs. On a Mac, Intune's logs are in `/Library/Logs/Microsoft/Intune`.
-5. **Switch on the automatic runs.** Until now they only showed the plan too:
+3. **Let one update through while nothing can reach Intune yet.** Run **find updates** with the app you left a version behind, for example `7zip`. It opens a pull request and starts the test, and about ten minutes later Teams tells you that it's ready. Look at it and merge it. The deploy job then starts by itself, accepts the change and plans the new version. No app is behind? Then merge a pull request with a new `owner` instead.
+4. Run **deploy** by hand again, with the plan switched off. In Intune, under **Apps › Windows** and **Apps › macOS**, there are now two entries per app: `7-Zip` for Company Portal and `Update: 7-Zip 26.06` for the pilot.
+5. Give the test laptop something to update: an older version, installed for the whole laptop. For example `winget install --id 7zip.7zip --version <older one> --scope machine` (`winget show --id 7zip.7zip --versions` lists them). Then open Company Portal there and choose **Settings › Sync**. What happened is in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\AppPipeline.log`, next to Intune's own logs. On a Mac, Intune's logs are in `/Library/Logs/Microsoft/Intune`.
+6. **Switch on the automatic runs.** Until now they only showed the plan too:
 
    ```powershell
    gh variable set LIVE --body true --repo <owner>/intune-app-pipeline
    ```
-
-   Merge one pull request before you do this, for example a new `owner` in an app file. Then you have also seen the deploy job accept a change.
 
 From now on it runs by itself: after every merge, and every weekday at 08:00 Singapore time. To stop everything for a while, set `LIVE` to `false`. Rollouts that have already started go on in Intune, but nobody new gets one.
 
