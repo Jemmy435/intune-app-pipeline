@@ -118,6 +118,14 @@ Describe 'Find-Updates.ps1' {
         (& $run -Argument '-App', '7zip').Calls | Should -Match 'pr create'
     }
 
+    It 'ignores a pull request from someone''s copy of the repository, whatever it is called' {
+        Set-Content -Path "$work/prs.json" -Value '[{"number":8,"state":"OPEN","title":"7-Zip 26.05 to 26.06","isCrossRepository":true},{"number":7,"state":"CLOSED","title":"7-Zip 26.05 to 26.06","isCrossRepository":true}]'
+        $result = & $run
+        $result.Calls | Should -Match 'pr list --head update/7zip .*isCrossRepository'
+        $result.Calls | Should -Match 'pr create --base main --head update/7zip'
+        $result.Calls | Should -Not -Match 'PATCH'
+    }
+
     It 'reports a changed download address, and still handles the other apps' {
         Add-FakeWingetVersion -Path "$work/tmp/winget-pkgs" -Version '26.07' -Released '2026-11-02' -Url 'https://mirror.example/7z.exe'
         Add-FakeWingetVersion -Path "$work/tmp/winget-pkgs" -Key 'git' -Version '2.56' -Released '2026-11-02'

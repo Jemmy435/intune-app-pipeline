@@ -80,7 +80,8 @@ foreach ($item in Get-AppDefinition -Path $apps -Name $names) {
         elseif ($update.Found -and -not $DryRun) {
             $branch = "update/$($item.Key)"
             $title = "$($item.name) $from to $($update.Version)"
-            $known = @(Invoke-Tool gh pr list --head $branch --state all --limit 30 --json 'number,state,title' | ConvertFrom-Json)
+            # In a public repository, a stranger's copy can have a branch with the same name.
+            $known = @(Invoke-Tool gh pr list --head $branch --state all --limit 30 --json 'number,state,title,isCrossRepository' | ConvertFrom-Json | Where-Object { -not $_.isCrossRepository })
             $open = $known | Where-Object state -eq 'OPEN' | Select-Object -First 1
             $before = $known | Where-Object { $_.title -eq $title -and $_.state -ne 'OPEN' } | Select-Object -First 1
             if ($before -and -not $App) {
