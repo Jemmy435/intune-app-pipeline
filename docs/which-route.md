@@ -26,15 +26,26 @@ For everything else: tools that have no updater, or one that only tells people w
 
 It's also the better route when a tool's own updater is a risk. Notepad++'s was [hijacked for months in 2025](https://www.infosecurity-magazine.com/news/notepad-update-hijacked/) and gave some users malware. That's why the pipeline installs Notepad++ without its updater, and why it checks address, hash and signer.
 
+## Count first
+
+Before you choose, look at what is really on the laptops. In Intune, open **Apps > Monitor > Discovered apps** and export the list. On company devices it shows [every program, also what nobody approved](https://learn.microsoft.com/en-us/intune/app-management/discovered-apps).
+
+1. Remove what shouldn't be there.
+2. Leave out what the store or its own updater keeps up to date.
+3. Count the rest. Up to about twenty apps is fine for this pipeline. For more, a ready-made tool is less work.
+
 ## The alternatives to route 3
 
 | | Cost | Good | Missing |
 |---|---|---|---|
 | **This pipeline** | $0 (public) or a paid GitHub plan (private) | Test, approval, pilot, stop at the first failure, history | You look after it yourself, and each new app needs a file |
+| **[Action1](https://www.action1.com/pricing/)** | $0 for the first 200 devices | [Tested packages](https://www.action1.com/patch-management/third-party-patching/) for Windows and Mac, a rollout [in rings](https://www.action1.com/documentation/update-rings/), and it can [uninstall a program](https://www.action1.com/documentation/uninstall-software/) from all Windows laptops at once | It's another company's agent, with admin rights on every laptop. Its terms [don't promise that the free plan stays](https://www.action1.com/service-license-agreement/) |
 | **[Winget-AutoUpdate](https://github.com/Romanitho/Winget-AutoUpdate)** on every laptop | $0 | Little to set up, updates daily | Windows only. No test, no approval, no pilot: a bad version is everywhere the same day |
 | **[IntuneBrew](https://github.com/ugurkocde/IntuneBrew)** | $0 | Uploads hundreds of Mac apps to Intune, and newer versions with one command | Mac only. Testing, approving and a pilot are up to you |
 | **Enterprise App Management** | $2 per user a month: $720 a year for 30 people | Microsoft packages the apps | [Automatic updates](https://www.recastsoftware.com/resources/microsoft-intune-enterprise-application-management-auto-update-now-generally-available/) only for apps in the catalog that are assigned as required. Windows only |
 | **[Patch My PC](https://patchmypc.com/pricing)** | From $3,500 a year, for up to 1,000 devices | Over 4,000 apps, published to Intune for you, with support | The price, for a small company |
+
+**Choose Action1** when people have installed dozens of different programs and you have to clean up first. One person can't keep a file for each of them and approve every update. But whoever controls its console controls every laptop. So check the supplier first, sign in [through Entra ID](https://www.action1.com/documentation/sso-authentication-with-entra-id/), [switch off its remote desktop](https://www.action1.com/documentation/advanced-settings/) if you don't need it, and [sign risky actions with your own key](https://www.action1.com/documentation/explore-etp/) as soon as your region has that. Leave Windows updates to Intune.
 
 **Choose Winget-AutoUpdate** when nobody has time to look at a pull request a few times a week. An update without a test is better than no update. Give it an allow list.
 
@@ -44,7 +55,7 @@ It's also the better route when a tool's own updater is a risk. Notepad++'s was 
 
 **Choose Patch My PC** from a few hundred laptops on, or when you need hundreds of different apps.
 
-**Choose the pipeline** for a handful to a few dozen apps, when you want to decide what reaches the laptops and be able to show it.
+**Choose the pipeline** for up to about twenty apps, when you want to decide what reaches the laptops, be able to show it, and give no other company admin rights on them.
 
 ## What about Intune's own rings?
 
