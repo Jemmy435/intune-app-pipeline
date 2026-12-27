@@ -39,6 +39,8 @@ A new app is in Company Portal right after the merge, without a pilot. Nobody ge
 
 Supersedence is Intune's own way to replace an app. But Graph v1.0 can only read it (setting it needs beta), and it has no way to stop at the first failure.
 
+**For an app that every laptop should have,** `"push": true` in its file turns the first line into *required*. That can't skip the pilot: this entry only asks whether the app is there at all, in any version, and updating stays the job of the second one. A version that hasn't gone well in the pilot yet is pushed only there. Macs don't have this setting. Intune compares the version on them, so a Mac in the pilot would get two versions that keep replacing each other.
+
 **Given up.** The app list in Intune gets longer: two lines per app, three during a rollout.
 
 ## 6. The requirement asks "is it there?", the detection asks "which version?"

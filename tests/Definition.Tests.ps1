@@ -69,6 +69,7 @@ Describe 'A mistake in an app file' {
         @{ What = 'a Mac package for Windows'; Change = { $app.installer.type = 'pkg' }; Message = '*doesn''t fit app.schema.json*' }
         @{ What = 'no name in Windows'' list'; Change = { $app.installed.Remove('name') }; Message = '*doesn''t fit app.schema.json*' }
         @{ What = 'no silent switches'; Change = { $app.installer.Remove('arguments') }; Message = '*doesn''t fit app.schema.json*' }
+        @{ What = 'push as a text'; Change = { $app.push = 'yes' }; Message = '*doesn''t fit app.schema.json*' }
     ) {
         param($Change, $Message)
         . $Change
@@ -83,6 +84,7 @@ Describe 'A mistake in an app file' {
         @{ What = 'another type than a package'; Change = { $mac.installer.type = 'exe' } }
         @{ What = 'switches, which a package doesn''t have'; Change = { $mac.installer.arguments = '/S' } }
         @{ What = 'closing the app, which only works on Windows'; Change = { $mac.whenRunning = 'close' } }
+        @{ What = 'pushing it to everyone, which only works on Windows'; Change = { $mac.push = $true } }
         @{ What = 'an address that the search can''t follow'; Change = { $mac.installer.url = 'https://github.com/cli/cli/releases/download/latest/gh.pkg' }; Message = '*installer.url has to contain the version*' }
     ) {
         param($Change, $Message = '*doesn''t fit app.schema.json*')

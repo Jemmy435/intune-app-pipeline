@@ -122,13 +122,18 @@ function Send-TeamsCard {
         Ask           = 'is waiting for you'
         AddToPortal   = 'is new in Company Portal.'
         RefreshPortal = 'is now the version in Company Portal.'
+        Push          = 'is now pushed'
+        Offer         = 'is no longer pushed. People find it in Company Portal.'
         Assign        = 'had its assignment put back'
     }
     $urgent = [System.Collections.Generic.List[hashtable]]::new()
     $normal = [System.Collections.Generic.List[hashtable]]::new()
     foreach ($step in $Report.Steps | Where-Object { $texts.ContainsKey($_.Action) }) {
         $line = "**$($step.Title)** $($texts[$step.Action])"
-        if ($step.Action -in 'Promote', 'Stop', 'Ask') {
+        if ($step.Action -eq 'AddToPortal' -and $step.Ring -in 'pilot', 'everyone') {
+            $line = "**$($step.Title)** is new. $(if ($step.Ring -eq 'pilot') { 'The pilot gets it first, then every laptop' } else { 'Every laptop that doesn''t have it gets it' })."
+        }
+        elseif ($step.Action -in 'Promote', 'Stop', 'Ask', 'Push') {
             $line += ": $($step.Reason)."
         }
         elseif (-not $line.EndsWith('.')) {

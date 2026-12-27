@@ -312,6 +312,144 @@ Describe 'A newer version' {
     }
 }
 
+Describe 'An app that every laptop should have' {
+    BeforeEach {
+        $fake = New-FakeIntune
+        $app = New-TestApp -Version '26.06' -Push
+        $handedOut = @(
+            '7-Zip | 7-Zip 26.06 | required for all devices'
+            'Update: 7-Zip 26.06 | 7-Zip 26.06 | required for all devices'
+        )
+        # Three good days, then the next run.
+        function Complete-Pilot {
+            param($App, [int]$Installed = 2)
+            Set-FakeResult -Fake $fake -Name "Update: 7-Zip $($App.version)" -Installed $Installed
+            $fake.Now = $fake.Now.AddDays(3)
+            Invoke-TestRun -Fake $fake -App $App
+        }
+    }
+    AfterEach { $fake.Problems | Should -BeNullOrEmpty }
+
+    It 'goes to the pilot first, and to every laptop without it once that went well' {
+        $null = Invoke-TestRun -Fake $fake -App $app
+        Get-FakeState -Fake $fake | Should -Be @(
+            '7-Zip | 7-Zip 26.06 | required for pilot'
+            'Update: 7-Zip 26.06 | 7-Zip 26.06 | required for pilot'
+        )
+
+        $report = Complete-Pilot -App $app
+        Format-TestStep -Report $report | Should -Be @('Promote 7-Zip 26.06', 'Push 7-Zip 26.06')
+        Get-FakeState -Fake $fake | Should -Be $handedOut
+
+        Format-TestStep -Report (Invoke-TestRun -Fake $fake -App $app) | Should -Be 'Done 7-Zip 26.06'
+        Get-FakeWrite -Fake $fake | Should -BeNullOrEmpty
+    }
+
+    It 'only installs it where it is missing, whatever the version, so an update never skips the pilot' {
+        $null = Invoke-TestRun -Fake $fake -App $app
+        $entry = $fake.Apps.Values | Where-Object { $_.Body.displayName -eq '7-Zip' }
+        $entry.Body.rules | Should -HaveCount 1
+        $script = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($entry.Body.rules[0].scriptContent))
+        $script | Should -Match "(?m)^if \(\(Get-AppState -App \`$App\) -ne 'Missing'\) { 'Installed'; exit 0 }\s*$"
+    }
+
+    It 'gives new laptops the old version while the next one is in the pilot' {
+        $old = New-TestApp -Version '26.05' -Push
+        $null = Invoke-TestRun -Fake $fake -App $old
+        $null = Complete-Pilot -App $old
+        $fake.Now = $fake.Now.AddDays(4)
+
+        $null = Invoke-TestRun -Fake $fake -App $app
+        Get-FakeState -Fake $fake | Should -Be @(
+            '7-Zip | 7-Zip 26.05 | required for all devices'
+            'Update: 7-Zip 26.05 | 7-Zip 26.05 | required for all devices'
+            'Update: 7-Zip 26.06 | 7-Zip 26.06 | required for pilot'
+        )
+
+        $report = Complete-Pilot -App $app
+        Format-TestStep -Report $report | Should -Be @('Promote 7-Zip 26.06', 'Remove 7-Zip 26.05', 'RefreshPortal 7-Zip 26.05')
+        Get-FakeState -Fake $fake | Should -Be $handedOut
+        Format-TestStep -Report (Invoke-TestRun -Fake $fake -App $app) | Should -Be 'Done 7-Zip 26.06'
+    }
+
+    It 'keeps the old version for new laptops when the next one is stopped in the pilot' {
+        $old = New-TestApp -Version '26.05' -Push
+        $null = Invoke-TestRun -Fake $fake -App $old
+        $null = Complete-Pilot -App $old
+        $null = Invoke-TestRun -Fake $fake -App $app
+        Set-FakeResult -Fake $fake -Name 'Update: 7-Zip 26.06' -Installed 1 -Failed 1
+        Format-TestStep -Report (Invoke-TestRun -Fake $fake -App $app) | Should -Be 'Stop 7-Zip 26.06'
+        (Get-FakeState -Fake $fake)[0] | Should -Be '7-Zip | 7-Zip 26.05 | required for all devices'
+    }
+
+    It 'can be switched on later, and off again without removing anything' {
+        $offered = New-TestApp -Version '26.06'
+        $null = Invoke-TestRun -Fake $fake -App $offered
+        $null = Complete-Pilot -App $offered
+        (Get-FakeState -Fake $fake)[0] | Should -Match 'available for all users$'
+
+        Format-TestStep -Report (Invoke-TestRun -Fake $fake -App $app) | Should -Be @('Done 7-Zip 26.06', 'Push 7-Zip 26.06')
+        Get-FakeState -Fake $fake | Should -Be $handedOut
+        $fake.Downloads | Should -BeNullOrEmpty
+
+        Format-TestStep -Report (Invoke-TestRun -Fake $fake -App $offered) | Should -Be @('Done 7-Zip 26.06', 'Offer 7-Zip 26.06')
+        (Get-FakeState -Fake $fake)[0] | Should -Match 'available for all users$'
+    }
+
+    It 'still waits for the pilot when it is switched on in the middle of one' {
+        $null = Invoke-TestRun -Fake $fake -App (New-TestApp -Version '26.06')
+        Format-TestStep -Report (Invoke-TestRun -Fake $fake -App $app) | Should -Be @('Wait 7-Zip 26.06', 'Push 7-Zip 26.06')
+        (Get-FakeState -Fake $fake)[0] | Should -Match 'required for pilot$'
+        $null = Complete-Pilot -App $app
+        Get-FakeState -Fake $fake | Should -Be $handedOut
+    }
+
+    It 'is no longer handed out to everyone when it fails on many laptops' {
+        $null = Invoke-TestRun -Fake $fake -App $app
+        $null = Complete-Pilot -App $app
+        Set-FakeResult -Fake $fake -Name 'Update: 7-Zip 26.06' -Installed 9 -Failed 3
+        Format-TestStep -Report (Invoke-TestRun -Fake $fake -App $app) | Should -Be @('Stop 7-Zip 26.06', 'Push 7-Zip 26.06')
+        Get-FakeState -Fake $fake | Should -Be @(
+            '7-Zip | 7-Zip 26.06 | required for pilot'
+            'Update: 7-Zip 26.06 | 7-Zip 26.06 | nobody'
+        )
+    }
+
+    It 'goes back to the pilot after git revert' {
+        $null = Invoke-TestRun -Fake $fake -App $app
+        $null = Complete-Pilot -App $app
+        $null = Invoke-TestRun -Fake $fake -App (New-TestApp -Version '26.05' -Push)
+        Get-FakeState -Fake $fake | Should -Be @(
+            '7-Zip | 7-Zip 26.05 | required for pilot'
+            'Update: 7-Zip 26.05 | 7-Zip 26.05 | required for pilot'
+        )
+    }
+
+    It 'finishes in the next run when it was cut off <Where>' -TestCases @(
+        @{ Where = 'before the assignment'; Skip = 1 } # the first one belongs to the update
+        @{ Where = 'between the update and the app'; Skip = 0 }
+    ) {
+        param($Skip)
+        $null = Invoke-TestRun -Fake $fake -App $app
+        Set-FakeResult -Fake $fake -Name 'Update: 7-Zip 26.06' -Installed 2
+        $fake.Now = $fake.Now.AddDays(3)
+        $fake.Faults.Add(@{ On = '/assign$'; Times = 1; Skip = $Skip; Cut = $true })
+        $null = Invoke-TestRun -Fake $fake -App $app
+        $null = Invoke-TestRun -Fake $fake -App $app
+        Get-FakeState -Fake $fake | Should -Be $handedOut
+        Format-TestStep -Report (Invoke-TestRun -Fake $fake -App $app) | Should -Be 'Done 7-Zip 26.06'
+    }
+
+    It 'also works for a group, with a pilot that is not part of it' {
+        $config = New-TestConfig -Everyone '44444444-4444-4444-8444-444444444444'
+        $null = Invoke-TestRun -Fake $fake -App $app -Config $config
+        Set-FakeResult -Fake $fake -Name 'Update: 7-Zip 26.06' -Installed 2
+        $fake.Now = $fake.Now.AddDays(3)
+        $null = Invoke-TestRun -Fake $fake -App $app -Config $config
+        (Get-FakeState -Fake $fake)[0] | Should -Be '7-Zip | 7-Zip 26.06 | required for pilot + required for 44444444-4444-4444-8444-444444444444'
+    }
+}
+
 Describe 'Repairs' {
     BeforeEach {
         $fake = New-FakeIntune

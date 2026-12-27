@@ -41,7 +41,7 @@ function Get-WantedAssignment {
         [object]$Target
     )
 
-    if ($Entry.Kind -eq 'install') {
+    if ($Entry.Kind -eq 'install' -and $Entry.Ring -eq 'portal') {
         # Company Portal is about people, so "all devices" isn't possible there.
         return @("available>$(if ($Target.Everyone -eq 'allDevices') { 'allUsers' } else { $Target.Everyone })")
     }

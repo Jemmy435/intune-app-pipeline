@@ -94,9 +94,9 @@ function Get-DeploymentPlan {
 
     $steps = [System.Collections.Generic.List[object]]::new()
     $add = {
-        param($Action, $Item, $Reason)
+        param($Action, $Item, $Reason, $Ring)
         $version = if ($Item) { $Item.Version } else { $App.version }
-        $steps.Add([pscustomobject]@{ App = $App.Key; Title = "$($App.name) $version"; Action = $Action; Entry = $Item; Reason = $Reason })
+        $steps.Add([pscustomobject]@{ App = $App.Key; Title = "$($App.name) $version"; Action = $Action; Entry = $Item; Reason = $Reason; Ring = $Ring })
     }
 
     # 1. Leftovers: half-finished uploads, and doubles from a run that was cut off.
@@ -172,24 +172,36 @@ function Get-DeploymentPlan {
         }
     }
 
-    # 4. Company Portal, where people install the app themselves. It follows when the update has reached everyone.
+    # 4. The entry for laptops that don't have the app yet. It follows when the update has reached everyone.
+    # Usually people install it themselves, from Company Portal. With "push" in the app file every laptop gets it, but never
+    # before some version has gone well in the pilot. Until then only the pilot does.
+    $ring = 'portal'
+    if ($App.push) {
+        $older = $good | Where-Object { $_.Kind -eq 'update' -and $_.Ring -eq 'everyone' -and (Compare-AppVersion -Left $_.Version -Right $App.version) -lt 0 }
+        $ring = if ($reachesEveryone -or $older) { 'everyone' } else { 'pilot' }
+    }
     $portal = $good | Where-Object Kind -eq 'install'
     if (-not $portal) {
-        & $add 'AddToPortal' $null 'new app'
+        & $add 'AddToPortal' $null 'new app' $ring
     }
     else {
         $compare = Compare-AppVersion -Left $portal.Version -Right $App.version
-        $changed = $portal.Build -ne (Get-AppBuildId -App $App -WithPortalText)
-        if ($compare -gt 0) {
-            & $add 'RefreshPortal' $portal "Git went back to $($App.version)"
+        $refresh = if ($compare -gt 0) { "Git went back to $($App.version)" }
+        elseif ($compare -lt 0 -and $reachesEveryone) { "$($App.version) has reached everyone" }
+        elseif ($compare -eq 0 -and $portal.Build -ne (Get-AppBuildId -App $App -WithPortalText)) { 'the app file changed' }
+        if ($refresh) {
+            & $add 'RefreshPortal' $portal $refresh $ring
         }
-        elseif ($compare -lt 0 -and $reachesEveryone) {
-            & $add 'RefreshPortal' $portal "$($App.version) has reached everyone"
+        elseif ($portal.Ring -ne $ring) {
+            switch ($ring) {
+                'everyone' { & $add 'Push' $portal 'to every laptop that doesn''t have it' $ring }
+                'pilot' { & $add 'Push' $portal "only to the pilot, until $($App.version) has gone well there" $ring }
+                'portal' { & $add 'Offer' $portal 'the app file doesn''t say push any more' $ring }
+            }
         }
-        elseif ($compare -eq 0 -and $changed) {
-            & $add 'RefreshPortal' $portal 'the app file changed'
+        if ($portal.Ring -eq $ring) {
+            $fix.Add($portal)
         }
-        $fix.Add($portal)
     }
 
     # 5. Assignments that someone changed in the portal.

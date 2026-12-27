@@ -37,6 +37,7 @@ Both take the same steps. This is what differs:
 | When | Then |
 |---|---|
 | a new version comes out | Three days later there is a pull request with the test result. Bad releases are usually withdrawn within a few days. |
+| a new laptop arrives | It gets the apps that every laptop should have by itself. The others wait in Company Portal. |
 | nobody approves it | The laptops keep the version that was approved last. Teams reminds you every weekday morning, until you merge or close the pull request. A newer version takes its place, so there is never more than one per app. |
 | the update fails on a pilot laptop | It stops: nobody else gets it, and Teams shows the error code. |
 | the app is open | The update waits and tries again later. Nobody loses work, and it doesn't count as a failure. |
@@ -49,6 +50,8 @@ Both take the same steps. This is what differs:
 | a run is cut off halfway | The next one cleans up and finishes the job. |
 
 People who don't have an app yet find it in Company Portal and install it without admin rights. The update itself only concerns laptops that already have the app, so nobody gets software they didn't ask for. Only the Macs in the pilot get every Mac app.
+
+**Should every laptop have an app?** Put `"push": true` into its file (Windows only). The pilot gets it first. Once it has gone well there, every laptop without it gets it too, and so does every new one.
 
 ## Security
 

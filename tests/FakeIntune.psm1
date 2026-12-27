@@ -9,10 +9,10 @@ $script:PilotGroup = '11111111-1111-4111-8111-111111111111'
 
 function New-TestApp {
     # An app as Get-AppDefinition returns it. The installer's content names its app and version, so tests can see what arrived.
-    param([string]$Key = '7zip', [string]$Name = '7-Zip', [string]$Version = '26.06', [string]$Arguments = '/S')
+    param([string]$Key = '7zip', [string]$Name = '7-Zip', [string]$Version = '26.06', [string]$Arguments = '/S', [switch]$Push)
 
     $hash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData((Get-TestInstaller -Name $Name -Version $Version)))
-    [pscustomobject]@{
+    $app = [pscustomobject]@{
         Key         = $Key
         platform    = 'windows'
         name        = $Name
@@ -29,6 +29,8 @@ function New-TestApp {
         uninstall   = [pscustomobject]@{ arguments = '/S' }
         processes   = @($Key)
     }
+    if ($Push) { $app | Add-Member -NotePropertyName push -NotePropertyValue $true }
+    $app
 }
 
 function Get-TestInstaller {
@@ -362,6 +364,7 @@ function Invoke-FakeIntune {
     $call = '{0} {1}' -f $Request.Method.ToUpperInvariant(), ($Request.Uri -replace '^https://graph\.microsoft\.com/(v1\.0|beta)')
     $Fake.Requests.Add("$call$(if ($isBeta) { ' (beta)' })")
     foreach ($fault in $Fake.Faults | Where-Object { $_.Times -gt 0 -and $call -match $_.On }) {
+        if ($fault.Skip) { $fault.Skip--; continue }
         $fault.Times--
         if ($fault.Cut) {
             $Fake.IsCut = $true

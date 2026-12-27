@@ -58,6 +58,7 @@ else {
 $words = @{
     StartPilot = 'Pilot started'; Promote = 'Now for everyone'; Stop = 'Stopped'; Ask = 'Needs you'; Wait = 'In the pilot'; Done = 'Up to date'
     Remove = 'Old entry removed'; AddToPortal = 'New in Company Portal'; RefreshPortal = 'Company Portal updated'; Assign = 'Assignment put back'
+    Push = 'Pushed'; Offer = 'No longer pushed'
     Orphan = 'Not in Git'
 }
 $text = [System.Collections.Generic.List[string]]::new()

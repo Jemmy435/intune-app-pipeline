@@ -12,6 +12,7 @@
     "publisher": { "type": "string", "minLength": 1 },
     "owner": { "type": "string", "minLength": 1, "description": "Who answers for this app in your company." },
     "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "push": { "type": "boolean", "description": "Windows: every laptop gets the app, also a new one. Without it, people install the app themselves from Company Portal." },
     "winget": { "type": "string", "pattern": "^[^.\\s/\\\\]+(\\.[^.\\s/\\\\]+)+$", "description": "Windows: the package ID on winget, for example 7zip.7zip." },
     "homebrew": { "type": "string", "pattern": "^(formula|cask)/[a-z0-9][a-z0-9._+@-]*$", "description": "Mac: where Homebrew lists it, for example formula/gh or cask/zoom." },
     "version": { "type": "string", "pattern": "^\\d+(\\.\\d+)*$" },
@@ -58,6 +59,7 @@
       "installed": { "required": ["id"], "properties": { "name": false } },
       "winget": false,
       "uninstall": false,
+      "push": false,
       "whenRunning": false,
       "inUseCodes": false
     }
