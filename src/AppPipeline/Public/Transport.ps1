@@ -8,7 +8,7 @@ function Initialize-PipelineTransport {
 
     $script:Transport = @{
         Send     = { param([hashtable]$Request) Invoke-PipelineHttp -Request $Request }
-        Download = { param([string]$Uri, [string]$Path) Invoke-WebRequest -Uri $Uri -OutFile $Path -MaximumRetryCount 3 -RetryIntervalSec 5 -TimeoutSec 900 }
+        Download = { param([string]$Uri, [string]$Path) Invoke-WebRequest -Uri $Uri -OutFile $Path -TimeoutSec 900 }
         Sleep    = { param([int]$Seconds) Start-Sleep -Seconds $Seconds }
         Now      = { [datetime]::UtcNow }
     }

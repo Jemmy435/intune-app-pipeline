@@ -63,7 +63,7 @@ function Get-MacInstaller {
     $file = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "$($App.Key)-$Version.pkg"
     try {
         try {
-            & $script:Transport.Download $url $file
+            Save-PipelineFile -Uri $url -Path $file
         }
         catch {
             throw "$Version isn't at $url ($($_.Exception.Message))"

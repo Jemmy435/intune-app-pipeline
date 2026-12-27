@@ -11,6 +11,51 @@ AfterAll {
     Remove-Item -Path $folder -Recurse -Force
 }
 
+Describe 'Downloads' {
+    BeforeAll {
+        function Get-Download {
+            # Downloads the test app from a server that gives these answers, one after the other. Returns how often it was asked.
+            param([object[]]$Answer)
+
+            $server = @{ Asked = 0 }
+            Register-PipelineTransport -Send { throw 'No request expected.' } -Download {
+                param([string]$Uri, [string]$Path)
+                $null = $Uri
+                $now = $Answer[[math]::Min($server.Asked, $Answer.Count - 1)]
+                $server.Asked++
+                if ($now -is [int]) {
+                    throw [Microsoft.PowerShell.Commands.HttpResponseException]::new("status $now", [System.Net.Http.HttpResponseMessage]::new($now))
+                }
+                [System.IO.File]::WriteAllBytes($Path, (Get-TestInstaller -Name $now -Version '26.06'))
+                if ($now -eq 'half') { throw 'The response ended prematurely. (ResponseEnded)' }
+            }.GetNewClosure()
+            $ended = 'ok'
+            try { Save-Installer -App (New-TestApp) -Path "$folder/download.exe" } catch { $ended = $_.Exception.Message }
+            [pscustomobject]@{ Asked = $server.Asked; Ended = $ended }
+        }
+    }
+    AfterAll { Initialize-PipelineTransport }
+
+    It 'tries again when the server is busy, and when a download stops halfway' {
+        $download = Get-Download -Answer 503, 'half', '7-Zip'
+        $download.Ended | Should -Be 'ok'
+        $download.Asked | Should -Be 3
+    }
+
+    It 'gives up after four times' {
+        $download = Get-Download -Answer 503
+        $download.Ended | Should -Be 'status 503'
+        $download.Asked | Should -Be 4
+    }
+
+    It 'does not ask again for a file that is gone, or one that is not the approved file' {
+        (Get-Download -Answer 404).Asked | Should -Be 1
+        $download = Get-Download -Answer 'something else'
+        $download.Asked | Should -Be 1
+        $download.Ended | Should -Match "isn't the approved file"
+    }
+}
+
 Describe 'Encryption' {
     It 'is the same as in Microsoft''s own packaging tool: one piece of code opens both' {
         # This package was made with the Microsoft Win32 Content Prep Tool 1.8.7.

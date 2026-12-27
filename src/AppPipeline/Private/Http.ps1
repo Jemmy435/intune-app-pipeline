@@ -39,6 +39,44 @@ function Invoke-PipelineHttp {
     [pscustomobject]@{ StatusCode = [int]$response.StatusCode; Headers = $response.Headers; Body = $body }
 }
 
+function Save-PipelineFile {
+    <#
+    .SYNOPSIS
+    Downloads a file, and tries again when the server is busy or the connection breaks.
+
+    .DESCRIPTION
+    PowerShell's own -MaximumRetryCount isn't enough: it doesn't try again when a download stops halfway, and in some
+    versions it ends with "The request message was already sent".
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Uri,
+
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [ValidateRange(1, 10)]
+        [int]$MaxAttempts = 4
+    )
+
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            & $script:Transport.Download $Uri $Path
+            return
+        }
+        catch {
+            # No status means no complete answer. A 4xx answer stays the same however often it is asked.
+            $status = [int]$_.Exception.Response.StatusCode
+            $isFinal = $status -ge 400 -and $status -lt 500 -and $status -notin 408, 429
+            if ($isFinal -or $attempt -ge $MaxAttempts) {
+                throw
+            }
+            & $script:Transport.Sleep (10 * $attempt)
+        }
+    }
+}
+
 function Get-HeaderValue {
     <#
     .SYNOPSIS

@@ -72,7 +72,7 @@ function Save-Installer {
         [string]$Path
     )
 
-    & $script:Transport.Download $App.installer.url $Path
+    Save-PipelineFile -Uri $App.installer.url -Path $Path
     $hash = (Get-FileHash -Path $Path -Algorithm SHA256).Hash
     if ($hash -ne $App.installer.sha256) {
         Remove-Item -Path $Path -Force
