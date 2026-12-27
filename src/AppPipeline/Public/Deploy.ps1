@@ -133,6 +133,9 @@ function Send-TeamsCard {
         if ($step.Action -eq 'AddToPortal' -and $step.Ring -in 'pilot', 'everyone') {
             $line = "**$($step.Title)** is new. $(if ($step.Ring -eq 'pilot') { 'The pilot gets it first, then every laptop' } else { 'Every laptop that doesn''t have it gets it' })."
         }
+        elseif ($step.Action -eq 'RefreshPortal' -and $step.Ring -in 'pilot', 'everyone') {
+            $line = "**$($step.Title)** is now the version that new laptops get."
+        }
         elseif ($step.Action -in 'Promote', 'Stop', 'Ask', 'Push') {
             $line += ": $($step.Reason)."
         }

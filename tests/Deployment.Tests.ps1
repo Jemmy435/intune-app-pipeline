@@ -345,6 +345,29 @@ Describe 'An app that every laptop should have' {
         Get-FakeWrite -Fake $fake | Should -BeNullOrEmpty
     }
 
+    It 'can start with one small group for everything, and move on to the whole company later' {
+        $small = New-TestConfig -Everyone '11111111-1111-4111-8111-111111111111' # the same group as the pilot
+        $pilot = @(
+            '7-Zip | 7-Zip 26.06 | required for pilot'
+            'Update: 7-Zip 26.06 | 7-Zip 26.06 | required for pilot'
+        )
+        $null = Invoke-TestRun -Fake $fake -App $app -Config $small
+        Get-FakeState -Fake $fake | Should -Be $pilot
+        Set-FakeResult -Fake $fake -Name 'Update: 7-Zip 26.06' -Installed 2
+        $fake.Now = $fake.Now.AddDays(3)
+        $null = Invoke-TestRun -Fake $fake -App $app -Config $small
+        Get-FakeState -Fake $fake | Should -Be $pilot
+        Format-TestStep -Report (Invoke-TestRun -Fake $fake -App $app -Config $small) | Should -Be 'Done 7-Zip 26.06'
+        Get-FakeWrite -Fake $fake | Should -BeNullOrEmpty
+
+        $null = Invoke-TestRun -Fake $fake -App $app -Config (New-TestConfig -Everyone 'allUsers')
+        Get-FakeState -Fake $fake | Should -Be @(
+            '7-Zip | 7-Zip 26.06 | required for all users'
+            'Update: 7-Zip 26.06 | 7-Zip 26.06 | required for all users'
+        )
+        Format-TestStep -Report (Invoke-TestRun -Fake $fake -App $app -Config (New-TestConfig -Everyone 'allUsers')) | Should -Be 'Done 7-Zip 26.06'
+    }
+
     It 'only installs it where it is missing, whatever the version, so an update never skips the pilot' {
         $null = Invoke-TestRun -Fake $fake -App $app
         $entry = $fake.Apps.Values | Where-Object { $_.Body.displayName -eq '7-Zip' }

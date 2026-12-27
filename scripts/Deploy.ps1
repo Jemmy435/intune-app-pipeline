@@ -72,7 +72,12 @@ if ($DryRun) {
 $text.Add('| App | Step | Why |')
 $text.Add('|---|---|---|')
 foreach ($step in $report.Steps) {
-    $text.Add("| $($step.Title) | $($words[$step.Action]) | $($step.Reason) |")
+    $word = $words[$step.Action]
+    if ($step.Ring -in 'pilot', 'everyone') {
+        # An app with "push" doesn't wait in Company Portal.
+        $word = switch ($step.Action) { 'AddToPortal' { 'New, will be pushed' } 'RefreshPortal' { 'New laptops get it' } default { $word } }
+    }
+    $text.Add("| $($step.Title) | $word | $($step.Reason) |")
 }
 foreach ($problem in $report.Problems) {
     $text.Add('')

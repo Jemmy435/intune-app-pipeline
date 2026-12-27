@@ -125,9 +125,9 @@ Put in the test laptop and a few colleagues who tell you when something is wrong
 ## 6. The first run
 
 1. **Is one of these apps already in Intune?** End its assignment first. The pipeline doesn't touch entries that people made, and two entries for one app can keep replacing each other's version.
-2. On GitHub, open **Actions › deploy › Run workflow** and leave **Only show the plan** on. You should see two lines per app: *Pilot started* and *New in Company Portal*.
+2. On GitHub, open **Actions › deploy › Run workflow** and leave **Only show the plan** on. You should see two lines per app: *Pilot started* and *New in Company Portal*, or *New, will be pushed* for an app with `push`.
 3. **Let one update through while nothing can reach Intune yet.** Run **find updates** with the app you left a version behind, for example `7zip`. It opens a pull request and starts the test, and about ten minutes later Teams tells you that it's ready. Look at it and merge it. The deploy job then starts by itself, accepts the change and plans the new version. No app is behind? Then merge a pull request with a new `owner` instead.
-4. Run **deploy** by hand again, with the plan switched off. In Intune, under **Apps › Windows** and **Apps › macOS**, there are now two entries per app: `7-Zip` for Company Portal and `Update: 7-Zip 26.06` for the pilot.
+4. Run **deploy** by hand again, with the plan switched off. In Intune, under **Apps › Windows** and **Apps › macOS**, there are now two entries per app: `7-Zip` for laptops that don't have it, and `Update: 7-Zip 26.06` for the pilot.
 5. Give the test laptop something to update: an older version, installed for the whole laptop. For example `winget install --id 7zip.7zip --version <older one> --scope machine` (`winget show --id 7zip.7zip --versions` lists them). Then open Company Portal there and choose **Settings › Sync**. What happened is in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\AppPipeline.log`, next to Intune's own logs. On a Mac, Intune's logs are in `/Library/Logs/Microsoft/Intune`.
 6. **Switch on the automatic runs.** Until now they only showed the plan too:
 

@@ -170,6 +170,8 @@ Describe 'Teams card' {
                     & $step 'AddToPortal' 'portal' 'new app'
                     & $step 'AddToPortal' 'pilot' 'new app'
                     & $step 'AddToPortal' 'everyone' 'new app'
+                    & $step 'RefreshPortal' 'portal' '26.06 has reached everyone'
+                    & $step 'RefreshPortal' 'everyone' '26.06 has reached everyone'
                     & $step 'Push' 'everyone' 'to every laptop that doesn''t have it'
                     & $step 'Offer' 'portal' 'the app file doesn''t say push any more'
                 )
@@ -179,6 +181,8 @@ Describe 'Teams card' {
             '**7-Zip 26.06** is new in Company Portal.'
             '**7-Zip 26.06** is new. The pilot gets it first, then every laptop.'
             '**7-Zip 26.06** is new. Every laptop that doesn''t have it gets it.'
+            '**7-Zip 26.06** is now the version in Company Portal.'
+            '**7-Zip 26.06** is now the version that new laptops get.'
             '**7-Zip 26.06** is now pushed: to every laptop that doesn''t have it.'
             '**7-Zip 26.06** is no longer pushed. People find it in Company Portal.'
         )

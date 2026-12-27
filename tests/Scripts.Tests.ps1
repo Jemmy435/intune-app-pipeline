@@ -193,6 +193,21 @@ Describe 'Deploy.ps1' {
         $fake.Pings | Should -Be 2
     }
 
+    It 'says that an app will be pushed, and not that it waits in Company Portal' {
+        Remove-Item -Path "$folder/*" -Exclude 'app.schema.json'
+        Save-AppDefinition -App (New-TestApp -Version '26.05' -Push) -Path $folder
+        $first = & "$root/scripts/Deploy.ps1" -Path $folder | Out-String
+        $first | Should -Match '\| 7-Zip 26\.05 \| New, will be pushed \| new app, to the pilot first \|'
+        Set-FakeResult -Fake $fake -Name 'Update: 7-Zip 26.05' -Installed 2
+        $fake.Now = $fake.Now.AddDays(3)
+        & "$root/scripts/Deploy.ps1" -Path $folder | Out-String | Should -Match '\| 7-Zip 26\.05 \| Pushed \| to every laptop that doesn''t have it \|'
+        Save-AppDefinition -App (New-TestApp -Version '26.06' -Push) -Path $folder
+        $null = & "$root/scripts/Deploy.ps1" -Path $folder
+        Set-FakeResult -Fake $fake -Name 'Update: 7-Zip 26.06' -Installed 2
+        $fake.Now = $fake.Now.AddDays(4) # Monday
+        & "$root/scripts/Deploy.ps1" -Path $folder | Out-String | Should -Match '\| 7-Zip 26\.0[56] \| New laptops get it \| 26\.06 has reached everyone \|'
+    }
+
     It 'shows the plan for all apps in a dry run, changes nothing and tells nobody' {
         $before = $env:GITHUB_EVENT_NAME
         $env:GITHUB_EVENT_NAME = 'schedule'

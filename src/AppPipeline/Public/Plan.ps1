@@ -182,7 +182,7 @@ function Get-DeploymentPlan {
     }
     $portal = $good | Where-Object Kind -eq 'install'
     if (-not $portal) {
-        & $add 'AddToPortal' $null 'new app' $ring
+        & $add 'AddToPortal' $null "new app$(if ($ring -eq 'pilot') { ', to the pilot first' })" $ring
     }
     else {
         $compare = Compare-AppVersion -Left $portal.Version -Right $App.version
