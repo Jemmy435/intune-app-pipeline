@@ -52,14 +52,16 @@ BeforeAll {
             '^GET $' { $hub.Repo }
             '^PATCH $' { foreach ($field in $data.PSObject.Properties) { $hub.Repo[$field.Name] = $field.Value } }
             '^GET /commits/main$' { @{ sha = $hub.Main } }
-            '^GET /collaborators' { , @(@($hub.Writers | ForEach-Object { @{ login = $_; permissions = @{ pull = $true; push = $true } } }) + @{ login = 'reader'; permissions = @{ pull = $true; push = $false } }) }
+            '^GET /collaborators' { , @(@($hub.Writers | ForEach-Object { @{ login = $_; permissions = @{ pull = $true; push = $true; admin = $_ -eq 'jemmy' } } }) + @{ login = 'reader'; permissions = @{ pull = $true; push = $false; admin = $false } }) }
             '^\w+ /rulesets' { if ($hub.Refusal) { $global:LASTEXITCODE = 1; $hub.Refusal; break } elseif ($hub.IsFree -or ($hub.IsLate -and $method -eq 'POST')) { $global:LASTEXITCODE = 1; $upgrade; break } }
             '^GET /actions/oidc/customization/sub$' { @{ use_default = $true; sub_claim_prefix = $hub.Prefix } }
-            '^GET /rulesets$' { , @($hub.Rules) }
+            '^GET /rulesets$' { , @($hub.Rules | ForEach-Object { $_ | Select-Object -Property id, name, target, enforcement }) } # without the rules themselves
+            '^GET /rulesets/(\d+)$' { $id = $Matches[1]; $hub.Rules | Where-Object id -eq $id }
             '^GET /actions/permissions/workflow$' { $hub.Workflow }
             '^GET /actions/variables' { @{ variables = @($hub.Variables.Keys | ForEach-Object { @{ name = $_; value = $hub.Variables[$_] } }) } }
             '^GET /actions/secrets' { @{ secrets = @() } }
-            '^POST /rulesets$' { $hub.Rules += $data }
+            '^POST /rulesets$' { $data | Add-Member -NotePropertyName id -NotePropertyValue ($hub.Rules.Count + 1); $hub.Rules += $data }
+            '^PUT /rulesets/(\d+)$' { $rule = $hub.Rules | Where-Object id -eq $Matches[1]; foreach ($field in $data.PSObject.Properties) { $rule | Add-Member -NotePropertyName $field.Name -NotePropertyValue $field.Value -Force } }
             '^PUT /actions/permissions/workflow$' {
                 if ($hub.IsForbidden) { $global:LASTEXITCODE = 1; 'gh: Pull request approvals are disabled for this organization (HTTP 409)' } else { $hub.Workflow = $data }
             }
@@ -167,6 +169,55 @@ Describe 'Install-Pipeline.ps1' {
         $null = & $script -Repository 'contoso/apps' -Apply
         $global:Setup.Writes | Should -Be 'POST /rulesets'
         $hub.Rules[0].name | Should -Be 'Only tested pull requests'
+    }
+
+    It 'asks for a second person as soon as there is one, and does not take that away by itself' {
+        $hub = $global:Setup.GitHub
+        $null = & $script -Repository 'contoso/apps' -Apply
+        # Added by the company
+        $hub.Rules[0].rules += [pscustomobject]@{ type = 'required_signatures' }
+        ($hub.Rules[0].rules | Where-Object type -eq 'pull_request').parameters.require_code_owner_review = $true
+        $hub.Writers = @('jemmy', 'someone')
+
+        $global:Setup.Writes.Clear()
+        & $script -Repository 'contoso/apps' -RequiredReviews 1 | Out-String | Should -Match '(?m)^  would   Rule for main: .+ 1 approval\(s\)'
+        $output = & $script -Repository 'contoso/apps' -RequiredReviews 1 -Apply | Out-String
+        $global:Setup.Writes | Should -Be 'PUT /rulesets/1', 'POST /rulesets'
+        $output | Should -Match 'jemmy can switch these rules off'
+        $review = ($hub.Rules[0].rules | Where-Object type -eq 'pull_request').parameters
+        $review.required_approving_review_count | Should -Be 1
+        $review.require_last_push_approval | Should -BeTrue
+        $review.require_code_owner_review | Should -BeTrue
+        $hub.Rules[0].rules.type | Should -Be 'deletion', 'non_fast_forward', 'pull_request', 'required_status_checks', 'required_signatures'
+
+        $global:Setup.Writes.Clear()
+        & $script -Repository 'contoso/apps' -Apply | Out-String | Should -Match '(?m)^  ok      Rule for main: .+ 1 approval\(s\)'
+        $global:Setup.Writes | Should -HaveCount 0
+        $null = & $script -Repository 'contoso/apps' -RequiredReviews 0 -Apply
+        $global:Setup.Writes | Should -Be 'PUT /rulesets/1'
+    }
+
+    It 'does not let one login play both people: only administrators change the workflows' {
+        $null = & $script -Repository 'contoso/apps' -RequiredReviews 1 -Apply
+        $rule = $global:Setup.GitHub.Rules | Where-Object target -eq 'push'
+        $rule.rules.type | Should -Be 'file_path_restriction'
+        $rule.rules.parameters.restricted_file_paths | Should -Contain '.github/workflows/**/*'
+        $rule.bypass_actors | Should -HaveCount 1
+        $rule.bypass_actors.actor_type, $rule.bypass_actors.actor_id | Should -Be 'RepositoryRole', 5
+
+        $global:Setup.GitHub.Repo.visibility = 'public'
+        $global:Setup.GitHub.Rules = @()
+        & $script -Repository 'contoso/apps' -RequiredReviews 1 -Apply | Out-String | Should -Match 'Make the repository private'
+        $global:Setup.GitHub.Rules.target | Should -Be 'branch'
+    }
+
+    It 'switches a rule on again when somebody switched it off' {
+        $null = & $script -Repository 'contoso/apps' -RequiredReviews 1 -Apply
+        foreach ($rule in $global:Setup.GitHub.Rules) { $rule.enforcement = 'disabled' }
+        $global:Setup.Writes.Clear()
+        $null = & $script -Repository 'contoso/apps' -Apply
+        $global:Setup.Writes | Should -Be 'PUT /rulesets/1', 'PUT /rulesets/2'
+        $global:Setup.GitHub.Rules.enforcement | Should -Be 'active', 'active'
     }
 
     It 'goes on and says who can help when the organization forbids pull requests by GitHub Actions' {

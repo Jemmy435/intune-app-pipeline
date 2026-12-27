@@ -29,8 +29,9 @@ The ID of an existing Entra group for the pilot. Without it, the group "Intune a
 Who gets an update after the pilot: the ID of an Entra group, allDevices or allUsers.
 
 .PARAMETER RequiredReviews
-How many people have to approve a pull request, besides the one who merges it. Use 1 as soon as there are two of you.
-Needs a paid plan or a public repository.
+How many people have to approve a pull request. Nobody can approve what they changed themselves, so with 1 it takes two people
+to change anything, and one to accept an update that the daily job found. Use it as soon as there are two of you. Then only
+administrators can change the workflows. Leave it out in later runs, and the number stays as it is. Needs GitHub Team.
 
 .PARAMETER Apply
 Make the changes.
@@ -64,6 +65,7 @@ $appName = 'intune-app-pipeline'
 $groupName = 'Intune apps - pilot'
 $permission = 'DeviceManagementApps.ReadWrite.All'
 $ruleName = 'Only tested pull requests'
+$guardName = 'Only administrators change the workflows'
 $noRule = 'GitHub Free can''t protect main in a private repository. The deploy job checks each change itself.'
 
 function Write-Step {
@@ -143,6 +145,29 @@ function Test-NeedsUpgrade {
     param([object]$Problem)
 
     "$Problem" -match 'HTTP 403' -and "$Problem" -match 'Upgrade to GitHub'
+}
+
+function Get-Rule {
+    # A rule with everything in it. The list only has the names.
+    param([string]$Name)
+
+    $found = $rules | Where-Object name -eq $Name | Select-Object -First 1
+    if ($found) {
+        Invoke-GitHub -Method GET -Path "/rulesets/$($found.id)"
+    }
+}
+
+function Write-Rule {
+    # Adds a rule, or corrects the one that is there. What the company added to it stays.
+    param([object]$Current, [System.Collections.IDictionary]$Body)
+
+    if ($Current) {
+        $Body.rules += @($Current.rules | Where-Object { $_.type -notin $Body.rules.type })
+        $null = Invoke-GitHub -Method PUT -Path "/rulesets/$($Current.id)" -Body $Body
+    }
+    else {
+        $null = Invoke-GitHub -Method POST -Path '/rulesets' -Body $Body
+    }
 }
 
 foreach ($tool in 'az', 'gh') {
@@ -268,8 +293,19 @@ if ($isFree) {
     }
 }
 else {
-    $rule = $rules | Where-Object name -eq $ruleName
-    Write-Step -What "Rule for main: pull request, green 'All checks', $RequiredReviews approval(s)" -IsDone ([bool]$rule) -Do {
+    $rule = Get-Rule -Name $ruleName
+    $review = ($rule.rules | Where-Object type -eq 'pull_request').parameters
+    # Without -RequiredReviews the number stays as it is, so a later run doesn't quietly take the second person away.
+    $approvals = if ($review -and -not $PSBoundParameters.ContainsKey('RequiredReviews')) { $review.required_approving_review_count } else { $RequiredReviews }
+    $isRight = $review -and $rule.enforcement -eq 'active' -and $review.required_approving_review_count -eq $approvals -and ($approvals -eq 0 -or $review.require_last_push_approval)
+    Write-Step -What "Rule for main: pull request, green 'All checks', $approvals approval(s)" -IsDone ([bool]$isRight) -Do {
+        $terms = [ordered]@{
+            dismiss_stale_reviews_on_push = $true; require_code_owner_review = $false; required_review_thread_resolution = $false; allowed_merge_methods = @('squash')
+        }
+        foreach ($field in $review.PSObject.Properties) { $terms[$field.Name] = $field.Value }
+        $terms.required_approving_review_count = $approvals
+        # Otherwise somebody could add something to a pull request of the daily job, and approve it too.
+        $terms.require_last_push_approval = $approvals -gt 0
         $body = [ordered]@{
             name        = $ruleName
             target      = 'branch'
@@ -278,11 +314,7 @@ else {
             rules       = @(
                 @{ type = 'deletion' }
                 @{ type = 'non_fast_forward' }
-                @{ type = 'pull_request'; parameters = [ordered]@{
-                        required_approving_review_count = $RequiredReviews; dismiss_stale_reviews_on_push = $true; require_code_owner_review = $false
-                        require_last_push_approval = $false; required_review_thread_resolution = $false; allowed_merge_methods = @('squash')
-                    }
-                }
+                @{ type = 'pull_request'; parameters = $terms }
                 @{ type = 'required_status_checks'; parameters = [ordered]@{
                         strict_required_status_checks_policy = $false; required_status_checks = @(@{ context = 'All checks' })
                     }
@@ -290,7 +322,7 @@ else {
             )
         }
         try {
-            $null = Invoke-GitHub -Method POST -Path '/rulesets' -Body $body
+            Write-Rule -Current $rule -Body $body
         }
         catch {
             if (-not (Test-NeedsUpgrade $_)) {
@@ -298,6 +330,27 @@ else {
             }
             $noRule
         }
+    }
+    if ($approvals -gt 0) {
+        # Whoever can write to a repository can add a workflow, and a workflow can open and approve pull requests. Without
+        # this rule, one stolen login could play both people.
+        if ($repo.visibility -eq 'public') {
+            Write-Output '  note    Only a private repository can keep people from changing the workflows, and approving their own work with one. Make the repository private.'
+        }
+        else {
+            $guard = Get-Rule -Name $guardName
+            Write-Step -What 'Rule for the workflows: only administrators change them' -IsDone ($guard.enforcement -eq 'active') -Do {
+                Write-Rule -Current $guard -Body ([ordered]@{
+                        name          = $guardName
+                        target        = 'push'
+                        enforcement   = 'active'
+                        bypass_actors = @(@{ actor_type = 'RepositoryRole'; actor_id = 5; bypass_mode = 'always' }) # 5 is Admin
+                        rules         = @(@{ type = 'file_path_restriction'; parameters = @{ restricted_file_paths = @('.github/workflows/*', '.github/workflows/**/*') } })
+                    })
+            }
+        }
+        $admins = @((Invoke-GitHub -Method GET -Path '/collaborators?per_page=100' | Where-Object { $_.permissions.admin }).login)
+        Write-Output "  note    $($admins -join ', ') can switch these rules off. Use another account, with the role Write, to approve and merge."
     }
 }
 

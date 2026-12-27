@@ -110,6 +110,8 @@ Four objects in Entra ID and a few settings on GitHub don't need a state file, w
 
 **When to pay.** As soon as a second person works on it, or somebody has to approve what you do. GitHub Team costs $4 a month for every member of the organization, so a small organization of its own for this repository can be cheaper than an upgrade of the big one. The setup script then adds the rule. The check stays, because it costs nothing.
 
+**Two people have to be two people.** Whoever can write to a repository can also add a workflow, and the setting that lets the daily job open pull requests lets a workflow approve them as well. So one stolen login could play both. With `-RequiredReviews` the script therefore adds two things: somebody else than the last person who changed a pull request has to approve it, and only administrators can change the workflows. An update that the daily job found still needs just one person. Administrators can switch all of this off, so the account that approves shouldn't be one.
+
 ## 15. Macs take the same road, with a shorter end
 
 Search, test, approval and pilot are the same as for Windows. Four things are different.

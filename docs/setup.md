@@ -78,7 +78,7 @@ Useful options:
 |---|---|
 | `-PilotGroupId <id>` | Use a group that already exists, such as your pilot users |
 | `-Everyone <id>` | Only for the members of this group, instead of the whole company |
-| `-RequiredReviews 1` | A second person has to approve each pull request. Use this as soon as there are two of you. Needs GitHub Team |
+| `-RequiredReviews 1` | It takes two people to change something, and one to accept an update that the daily job found. Only administrators can change the workflows ([why](decisions.md#14-github-free-is-enough-for-one-person)). Use this as soon as there are two of you. Needs GitHub Team |
 
 **Try it with a few people first.** Make a security group with two or three people from IT, and use it for both steps. Then nobody else sees the apps or gets an update. Put in people, not laptops, because Company Portal only knows people.
 
@@ -167,6 +167,8 @@ gh pr create --fill
 
 If you changed the time zone in the two workflows, change it again before the commit.
 
+With `-RequiredReviews`, only administrators may change the workflows, so push this branch as one. Dependabot can't propose newer actions there for the same reason. They come with a newer version of the pipeline.
+
 **Skip a version.** Close the pull request. The next version gets a new one.
 
 **A security release that can't wait.** Run **find updates** by hand with the app's name. That skips the three days. The pilot still comes first. To skip that too, run **deploy** with the app's name and `promote`.
@@ -232,6 +234,7 @@ gh variable set MAC_RUNNER --body macos-latest --repo <owner>/intune-app-pipelin
 - **Agree first:** who merges, who owns each app, who is in the pilot, and what happens when that person is on holiday.
 - **Look first:** which apps are already in Intune, whether Multi Admin Approval is on, and whether the laptops use App Control for Business. With enforced script rules, allow or sign the script on the laptops first.
 - **Start small:** one app, and only IT's own laptops in the pilot.
+- **Before it reaches everyone,** let two people look after it: GitHub Team and `-RequiredReviews 1`. Approve and merge with accounts that have the role *Write*. An administrator can switch every rule off, so keep that account for the settings, with a passkey.
 - **Check the tenant name** that the setup script prints before you use `-Apply`.
 - **What leaves the tenant:** GitHub's logs and the Teams cards hold app names, versions, counts and error codes. They never name laptops or people.
 
