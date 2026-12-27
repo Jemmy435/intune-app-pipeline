@@ -103,6 +103,22 @@ Describe 'Scripts for the laptops' {
         $tree.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'calc' }, $true) | Should -BeNullOrEmpty
     }
 
+    It 'passes on what the app file says, as values and not as code' {
+        $app = New-TestApp
+        $app | Add-Member -NotePropertyMembers @{ processes = @('one', 'two'); inUseCodes = @(5, 7); whenRunning = 'close'; remove32Bit = $true } -Force
+        $read = {
+            $tree = [System.Management.Automation.Language.Parser]::ParseInput((ConvertTo-DeviceScript -App $app -Mode Deploy), [ref]$null, [ref]$null)
+            $tree.Find({ param($node) $node -is [System.Management.Automation.Language.HashtableAst] }, $true).SafeGetValue()
+        }
+        $detail = & $read
+        $detail.Processes | Should -Be @('one', 'two')
+        $detail.InUseCodes | Should -Be @(5, 7)
+        $detail.WhenRunning | Should -Be 'close'
+        $detail.Remove32Bit | Should -BeTrue
+        $app.remove32Bit = $false
+        (& $read).Remove32Bit | Should -BeFalse
+    }
+
     It 'refuses characters that PowerShell could read as a closing quote' {
         { ConvertTo-DeviceScript -App (New-TestApp -Name "A$([char]0x2019)B") -Mode Deploy } | Should -Throw -ExpectedMessage '*curly quotes*'
         { ConvertTo-DeviceScript -App (New-TestApp -Arguments "/S`n/X") -Mode Deploy } | Should -Throw -ExpectedMessage '*Control characters*'

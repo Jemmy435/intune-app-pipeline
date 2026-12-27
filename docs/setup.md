@@ -199,6 +199,7 @@ First check [the other two routes](which-route.md).
 | `installed.name` | A pattern (regular expression) for the name in Windows' list of installed apps |
 | `installed.version` | The version in that list. Usually the same as `version` |
 | `processes` | The app's programs, without `.exe`. While one is open, the update waits |
+| `remove32Bit` | `true` removes a 32-bit copy first. Needed when the 64-bit installer leaves it there, as VLC's does |
 | `push` | `true` puts the app on every laptop, also on new ones. Leave it out, and people install the app themselves from Company Portal |
 
 You don't have to get `signedBy` and `installed.name` right the first time. Open the pull request: the test prints who really signed the installer and which name it added to Windows' list.

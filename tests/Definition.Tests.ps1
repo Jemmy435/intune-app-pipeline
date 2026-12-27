@@ -85,6 +85,7 @@ Describe 'A mistake in an app file' {
         @{ What = 'switches, which a package doesn''t have'; Change = { $mac.installer.arguments = '/S' } }
         @{ What = 'closing the app, which only works on Windows'; Change = { $mac.whenRunning = 'close' } }
         @{ What = 'pushing it to everyone, which only works on Windows'; Change = { $mac.push = $true } }
+        @{ What = 'removing a 32-bit copy, which only Windows has'; Change = { $mac.remove32Bit = $true } }
         @{ What = 'an address that the search can''t follow'; Change = { $mac.installer.url = 'https://github.com/cli/cli/releases/download/latest/gh.pkg' }; Message = '*installer.url has to contain the version*' }
     ) {
         param($Change, $Message = '*doesn''t fit app.schema.json*')

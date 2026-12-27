@@ -49,6 +49,7 @@
     },
     "processes": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The app's programs. If one is open, the update waits." },
     "whenRunning": { "enum": ["wait", "close"], "description": "Windows: what to do when the app is open. Default: wait." },
+    "remove32Bit": { "type": "boolean", "description": "Windows: remove a 32-bit copy first. For apps whose 64-bit installer leaves it next to the new version, such as VLC." },
     "inUseCodes": { "type": "array", "items": { "type": "integer" }, "description": "Windows: exit codes with which this installer says that the app is open." }
   },
   "if": { "properties": { "platform": { "const": "mac" } } },
@@ -61,6 +62,7 @@
       "uninstall": false,
       "push": false,
       "whenRunning": false,
+      "remove32Bit": false,
       "inUseCodes": false
     }
   },

@@ -37,6 +37,7 @@ function Get-InstalledApp {
             Version = [string]$entry.GetValue('DisplayVersion')
             Id      = $entry.PSChildName
             Path    = $entry.PSPath
+            Is32Bit = $entry.PSPath -match '\bWOW6432Node\\'
             IsMsi   = $entry.GetValue('WindowsInstaller') -eq 1
             Quiet   = [string]$entry.GetValue('QuietUninstallString')
             Remove  = [string]$entry.GetValue('UninstallString')
@@ -98,6 +99,16 @@ function Install-App {
         }
     }
 
+    if ($App.Remove32Bit) {
+        # Some 64-bit installers leave a 32-bit copy where it is, so the old version would stay next to the new one.
+        $old = @(Get-InstalledApp -App $App | Where-Object { $_.Is32Bit })
+        foreach ($copy in $old) { $null = Invoke-Uninstaller -App $App -Copy $copy }
+        if ($old.Count -and @(Get-InstalledApp -App $App | Where-Object { $_.Is32Bit }).Count) {
+            Write-AppLog -Text "$($App.Name) $($App.Version): the 32-bit copy couldn't be removed"
+            return 1603
+        }
+    }
+
     $file = Join-Path -Path $Folder -ChildPath $App.File
     if ($App.Type -eq 'msi') {
         $code = Invoke-Program -File "$env:SystemRoot\System32\msiexec.exe" -Arguments "/i `"$file`" $($App.Arguments)"
@@ -116,30 +127,37 @@ function Install-App {
     $code
 }
 
+function Invoke-Uninstaller {
+    # Starts the uninstaller of one copy, and waits until Windows forgets it. $false when there is none to start.
+    param([Parameter(Mandatory = $true)]$App, [Parameter(Mandatory = $true)]$Copy)
+
+    if ($Copy.IsMsi) {
+        $code = Invoke-Program -File "$env:SystemRoot\System32\msiexec.exe" -Arguments "/x $($Copy.Id) /qn /norestart"
+    }
+    else {
+        # "C:\Program Files\App\uninstall.exe" /S  or  C:\Program Files\App\uninstall.exe
+        # Switches from the app file win. Without them, the installer's own quiet command is used, if it left one.
+        $command = $Copy.Remove
+        if (-not $App.UninstallArguments -and $Copy.Quiet) { $command = $Copy.Quiet }
+        if ($command -notmatch '^\s*(?:"([^"]+)"|(.+?\.exe))\s*(.*)$') {
+            Write-AppLog -Text "$($Copy.Name): no uninstall command"
+            return $false
+        }
+        $code = Invoke-Program -File ('{0}{1}' -f $Matches[1], $Matches[2]) -Arguments ('{0} {1}' -f $Matches[3], $App.UninstallArguments)
+    }
+    Write-AppLog -Text "$($Copy.Name) $($Copy.Version): the uninstaller ended with $code"
+
+    # Some uninstallers hand over to a copy of themselves and end at once, so wait until Windows forgets the app.
+    for ($i = 0; $i -lt 60 -and (Test-Path -Path $Copy.Path); $i++) { Start-Sleep -Seconds 5 }
+    $true
+}
+
 function Uninstall-App {
     param([Parameter(Mandatory = $true)]$App)
 
     foreach ($copy in @(Get-InstalledApp -App $App)) {
-        if ($copy.IsMsi) {
-            $code = Invoke-Program -File "$env:SystemRoot\System32\msiexec.exe" -Arguments "/x $($copy.Id) /qn /norestart"
-        }
-        else {
-            # "C:\Program Files\App\uninstall.exe" /S  or  C:\Program Files\App\uninstall.exe
-            # Switches from the app file win. Without them, the installer's own quiet command is used, if it left one.
-            $command = $copy.Remove
-            if (-not $App.UninstallArguments -and $copy.Quiet) { $command = $copy.Quiet }
-            if ($command -notmatch '^\s*(?:"([^"]+)"|(.+?\.exe))\s*(.*)$') {
-                Write-AppLog -Text "$($copy.Name): no uninstall command"
-                return 1603
-            }
-            $code = Invoke-Program -File ('{0}{1}' -f $Matches[1], $Matches[2]) -Arguments ('{0} {1}' -f $Matches[3], $App.UninstallArguments)
-        }
-        Write-AppLog -Text "$($copy.Name) $($copy.Version): the uninstaller ended with $code"
-
-        # Some uninstallers hand over to a copy of themselves and end at once, so wait until Windows forgets the app.
-        for ($i = 0; $i -lt 60 -and (Test-Path -Path $copy.Path); $i++) { Start-Sleep -Seconds 5 }
+        if (-not (Invoke-Uninstaller -App $App -Copy $copy)) { return 1603 }
     }
-
     if (@(Get-InstalledApp -App $App).Count) { return 1603 }
     0
 }

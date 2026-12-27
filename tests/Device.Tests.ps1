@@ -125,6 +125,27 @@ Describe 'Install-App' {
         Install-App -App $app -Folder $folder | Should -Be 1625
     }
 
+    It 'removes a 32-bit copy first when the app file says so, and leaves a 64-bit one to the installer' {
+        $app.Remove32Bit = $true
+        $app.UninstallArguments = '/S'
+        $pc.Registry = @(
+            New-Entry -Name 'The App' -Version '1.0' -Id 'Uninstall\new' -More @{ UninstallString = 'C:\App\uninstall.exe' }
+            New-Entry -Name 'The App' -Version '1.0' -Id 'WOW6432Node\Uninstall\old' -More @{ UninstallString = 'C:\App32\uninstall.exe' }
+        )
+        $pc.OnStart = { $pc.Registry = if ($pc.Started.Count -eq 1) { @($pc.Registry[0]) } else { @(New-Entry -Name 'The App' -Version '2.0') } }
+        Install-App -App $app -Folder $folder | Should -Be 0
+        $pc.Started | Should -Be @('C:\App32\uninstall.exe  /S', "$(Join-Path -Path $folder -ChildPath 'installer.exe') /S")
+    }
+
+    It 'installs nothing when the 32-bit copy does not go away' {
+        $app.Remove32Bit = $true
+        $pc.Registry = @(New-Entry -Name 'The App' -Version '1.0' -Id 'WOW6432Node\Uninstall\old' -More @{ UninstallString = 'C:\App32\uninstall.exe' })
+        $pc.OnStart = $null
+        Install-App -App $app -Folder $folder | Should -Be 1603
+        $pc.Started | Should -HaveCount 1
+        $pc.Log[-1] | Should -Match "the 32-bit copy couldn't be removed"
+    }
+
     It 'does not believe an installer that changed nothing' {
         $pc.OnStart = $null
         Install-App -App $app -Folder $folder | Should -Be 1603

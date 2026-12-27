@@ -56,6 +56,7 @@ Describe 'On a real Windows' {
         Get-AppState -App $app | Should -Be 'Current'
         Add-Copy -Key $uninstall32 -Version '1.0'
         Get-AppState -App $app | Should -Be 'Older'
+        @(Get-InstalledApp -App $app | Where-Object { $_.Is32Bit }).Version | Should -Be '1.0'
         Set-ItemProperty -Path $uninstall32 -Name 'SystemComponent' -Value 1
         Get-AppState -App $app | Should -Be 'Current'
     }

@@ -31,6 +31,7 @@ function ConvertTo-DeviceScript {
         "    UninstallArguments = $(ConvertTo-Literal ([string]$App.uninstall.arguments))"
         "    Processes          = @($((@($App.processes) | Where-Object { $_ } | ForEach-Object { ConvertTo-Literal $_ }) -join ', '))"
         "    WhenRunning        = $(if ($App.whenRunning -eq 'close') { "'close'" } else { "'wait'" })"
+        "    Remove32Bit        = $(if ($App.remove32Bit) { '$true' } else { '$false' })"
         "    InUseCodes         = @($((@($App.inUseCodes) | Where-Object { $_ } | ForEach-Object { [int]$_ }) -join ', '))"
         '}'
     )
